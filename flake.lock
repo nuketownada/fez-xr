@@ -1,0 +1,45 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "sdl-src": "sdl-src"
+      }
+    },
+    "sdl-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796422258,
+        "narHash": "sha256-IQQJ55U0+8SZTe6JQ8JOXyrMqSlYNttaLF0ch0ziZHo=",
+        "owner": "libsdl-org",
+        "repo": "SDL",
+        "rev": "18772bbdd2981aee5e8eec36a0553c7554008757",
+        "type": "github"
+      },
+      "original": {
+        "owner": "libsdl-org",
+        "repo": "SDL",
+        "rev": "18772bbdd2981aee5e8eec36a0553c7554008757",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

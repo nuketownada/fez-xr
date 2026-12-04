@@ -1,0 +1,313 @@
+/* FEZ in VR: the desktop FEZ on a panel floating in front of you, the controllers as the handheld's sticks and buttons,
+   and a theremin to play with your hands.
+
+   It is the same program as the desktop app as far as the synth and its screens go: core/ for the sound, desk/ for the
+   screens, drawn into a picture that becomes the panel. A small window on the computer shows the same picture and takes
+   the keyboard, so authoring (the editor, CTRL, the matrix) works as it does on the desktop while you wear the headset.
+
+   Threads: the audio callback renders the synth; everything else runs here. Anything that changes the synth holds
+   `lock`, as the desktop app holds SDL's audio lock; drawing only reads, without it (see the desktop's main.c).
+
+   Usage:  fez-xr [patch.fez] [--seconds S] [--shot FILE.ppm]
+     --seconds S     quit after S seconds of frames (for tests)
+     --shot FILE     after the first second, save the left eye's view as a PPM picture, then quit
+   FEZXR_FAKE_HANDS=1 holds two pretend controllers in place (the right one near the antenna, its trigger down, the
+   left one over the loop), for testing the theremin with no controllers. */
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "desk.h"
+#include "pad.h"
+#include "xr.h"
+#include "scene.h"
+#include "theremin.h"
+
+#define PANEL_W 1024              /* the FEZ picture: the desktop's home size, the Raspberry Pi LCD's */
+#define PANEL_H 600
+#define AUDIO_CHUNK 256           /* frames rendered per lock in the audio callback */
+
+static FezSynth synth;
+static Desk desk;
+static Pad pad;
+static SDL_Mutex *lock;
+static uint32_t pixels[PANEL_W * PANEL_H];
+static float scope_ring[2 * SCOPE_RING];
+static volatile unsigned scope_head;
+static volatile float out_peak;
+
+/* ---------------------------------------------------------------- sound */
+
+/* SDL asks for more sound: render it in chunks, each with the synth locked, and keep a copy for the scope. A mute
+   (Shift+Esc) fades over about 20 ms rather than cutting, as the desktop's does. */
+static void SDLCALL audio_cb(void *ud, SDL_AudioStream *stream, int additional, int total) {
+  (void)ud; (void)total;
+  static float buf[2 * AUDIO_CHUNK];
+  static float gain = 1;
+  int frames = additional / (int)(2 * sizeof(float));
+  float peak = 0;
+  while (frames > 0) {
+    int n = frames < AUDIO_CHUNK ? frames : AUDIO_CHUNK;
+    SDL_LockMutex(lock);
+    fez_render_stereo(&synth, buf, n);
+    float target = desk.muted ? 0.0f : 1.0f;
+    for (int i = 0; i < n; i++) {
+      gain += (target - gain) * 0.0010f;                       /* about 20 ms to settle at 48 kHz */
+      buf[2 * i] *= gain; buf[2 * i + 1] *= gain;
+      unsigned slot = (scope_head + (unsigned)i) & (SCOPE_RING - 1);
+      scope_ring[2 * slot] = buf[2 * i]; scope_ring[2 * slot + 1] = buf[2 * i + 1];
+      float a = buf[2 * i] < 0 ? -buf[2 * i] : buf[2 * i];
+      if (a > peak) peak = a;
+    }
+    scope_head += (unsigned)n;
+    SDL_UnlockMutex(lock);
+    SDL_PutAudioStreamData(stream, buf, n * 2 * (int)sizeof(float));
+    frames -= n;
+  }
+  out_peak = peak;
+}
+
+/* ---------------------------------------------------------------- the keyboard (the mirror window), as the desktop's main.c */
+
+static int note_key_char(SDL_Scancode sc) {                    /* the piano plays by where a key is, not what it types */
+  if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z) return 'a' + (int)(sc - SDL_SCANCODE_A);
+  if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) return '1' + (int)(sc - SDL_SCANCODE_1);
+  return 0;
+}
+
+static int translate_key(SDL_Keycode k) {
+  switch (k) {
+    case SDLK_UP: return KEY_UP;         case SDLK_DOWN: return KEY_DOWN;
+    case SDLK_LEFT: return KEY_LEFT;     case SDLK_RIGHT: return KEY_RIGHT;
+    case SDLK_RETURN: case SDLK_KP_ENTER: return KEY_ENTER;
+    case SDLK_ESCAPE: return KEY_ESC;    case SDLK_BACKSPACE: return KEY_BACKSPACE;
+    case SDLK_TAB: return KEY_TAB;       case SDLK_DELETE: return KEY_DELETE;
+    case SDLK_F1: return KEY_F1;         case SDLK_F2: return KEY_F2;
+    case SDLK_F3: return KEY_F3;         case SDLK_F4: return KEY_F4;
+    case SDLK_F5: return KEY_F5;         case SDLK_F6: return KEY_F6;
+    case SDLK_F7: return KEY_F7;         case SDLK_F8: return KEY_F8;
+    case SDLK_F9: return KEY_F9;
+    default: return k > 32 && k < 127 ? (int)k : KEY_NONE;
+  }
+}
+
+static int translate_mods(SDL_Keymod m) {
+  return ((m & SDL_KMOD_SHIFT) ? MOD_SHIFT : 0) | ((m & SDL_KMOD_CTRL) ? MOD_CTRL : 0) | ((m & SDL_KMOD_ALT) ? MOD_ALT : 0);
+}
+
+static void key_event(const SDL_KeyboardEvent *e) {
+  int mods = translate_mods(e->mod), key = translate_key(e->key), nk = note_key_char(e->scancode);
+  SDL_LockMutex(lock);
+  if (!e->down) { if (nk) desk_note_key(&desk, nk, 0); }
+  else if (nk && !(mods & (MOD_CTRL | MOD_ALT)) && desk_note_key(&desk, nk, 1)) { /* a note: nothing more */ }
+  else if (e->repeat && (mods & MOD_CTRL) && (key == '7' || key == '8' || key == '9' || key == '0')) { /* a held pulser key fires once */ }
+  else if (e->repeat && key == KEY_ESC && (mods & MOD_SHIFT)) { /* a held mute must not flicker */ }
+  else if (key != KEY_NONE && (key >= 256 || (mods & (MOD_CTRL | MOD_ALT)))) {   /* plain letters come as text instead */
+    if (!pad_desk_key(&pad, key, mods)) desk_key(&desk, key, mods);
+  }
+  SDL_UnlockMutex(lock);
+}
+
+/* ---------------------------------------------------------------- the controllers */
+
+/* Each frame, with the synth locked: the thumbsticks are pots MP0..MP3 (as the handheld's sticks are), the face buttons
+   fire the pulsers (right A B, then left A B: P0 to P3, as the STICKS tab's A B X Y), and the hands play the theremin. */
+static void controllers(Xr *xr, Theremin *th) {
+  static int last_axis[4] = { 1, 1, 1, 1 };                     /* (not 0, so the first frame always sets the pots) */
+  static int was[2][2];
+  const XrHand *l = &xr->hand[HAND_LEFT], *r = &xr->hand[HAND_RIGHT];
+  /* desk_gamepad_axis takes SDL's numbers: axes 0..3 are left X, left Y, right X, right Y, and Y is negative upwards */
+  int axis[4] = { (int)(l->stick_x * 32767), (int)(-l->stick_y * 32767), (int)(r->stick_x * 32767), (int)(-r->stick_y * 32767) };
+  for (int a = 0; a < 4; a++)
+    if (axis[a] != last_axis[a]) { desk_gamepad_axis(&desk, a, axis[a]); last_axis[a] = axis[a]; }   /* only on a change: a pot moved some other way keeps its place */
+  const XrHand *hands[2] = { r, l };
+  for (int h = 0; h < 2; h++) {
+    if (hands[h]->primary && !was[h][0]) fez_pulse(&synth, 2 * h);
+    if (hands[h]->secondary && !was[h][1]) fez_pulse(&synth, 2 * h + 1);
+    was[h][0] = hands[h]->primary; was[h][1] = hands[h]->secondary;
+  }
+  theremin_update(th, &synth, l, r);
+}
+
+/* FEZXR_FAKE_HANDS: two controllers held still, for a test with no hands: the right one 10 cm from the antenna with its
+   trigger down, the left one 20 cm over the loop with its trigger half way. */
+static void fake_hands(Xr *xr, const Theremin *th) {
+  XrHand *l = &xr->hand[HAND_LEFT], *r = &xr->hand[HAND_RIGHT];
+  memset(l, 0, sizeof *l); memset(r, 0, sizeof *r);
+  r->valid = l->valid = 1;
+  r->rot.w = l->rot.w = 1;
+  r->pos = v3(th->antenna.x - 0.10f, -0.30f, th->antenna.z);
+  r->trigger = 1;
+  l->pos = v3(th->loop.x, th->loop.y + 0.20f, th->loop.z);
+  l->trigger = 0.5f;
+}
+
+/* ---------------------------------------------------------------- a picture of the left eye, for tests (--shot) */
+
+static int save_shot(Xr *xr, Scene *sc, const char *path) {
+  XrEye *e = &xr->eye[0];
+  SDL_GPUTextureCreateInfo ci = { 0 };
+  ci.type = SDL_GPU_TEXTURETYPE_2D; ci.format = xr->color_format;
+  ci.width = (Uint32)e->w; ci.height = (Uint32)e->h; ci.layer_count_or_depth = 1; ci.num_levels = 1;
+  ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+  SDL_GPUTexture *t = SDL_CreateGPUTexture(xr->gpu, &ci);
+  SDL_GPUTransferBufferCreateInfo ti = { SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, (Uint32)(e->w * e->h * 4), 0 };
+  SDL_GPUTransferBuffer *tb = SDL_CreateGPUTransferBuffer(xr->gpu, &ti);
+  if (!t || !tb) { SDL_Log("shot: %s", SDL_GetError()); return -1; }
+  SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(xr->gpu);
+  scene_draw(sc, cb, t, e->depth, e->w, e->h, e->view, e->proj);
+  SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cb);
+  SDL_GPUTextureRegion src = { 0 };
+  src.texture = t; src.w = (Uint32)e->w; src.h = (Uint32)e->h; src.d = 1;
+  SDL_GPUTextureTransferInfo dst = { tb, 0, (Uint32)e->w, (Uint32)e->h };
+  SDL_DownloadFromGPUTexture(cp, &src, &dst);
+  SDL_EndGPUCopyPass(cp);
+  SDL_GPUFence *f = SDL_SubmitGPUCommandBufferAndAcquireFence(cb);
+  SDL_WaitForGPUFences(xr->gpu, true, &f, 1);
+  SDL_ReleaseGPUFence(xr->gpu, f);
+  const unsigned char *p = SDL_MapGPUTransferBuffer(xr->gpu, tb, false);
+  FILE *out = fopen(path, "wb");
+  if (out) {
+    int bgr = xr->color_format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB || xr->color_format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+    fprintf(out, "P6\n%d %d\n255\n", e->w, e->h);
+    for (int i = 0; i < e->w * e->h; i++) { const unsigned char *q = p + 4 * i; unsigned char rgb[3] = { q[bgr ? 2 : 0], q[1], q[bgr ? 0 : 2] }; fwrite(rgb, 1, 3, out); }
+    fclose(out);
+  }
+  SDL_UnmapGPUTransferBuffer(xr->gpu, tb);
+  SDL_ReleaseGPUTransferBuffer(xr->gpu, tb);
+  SDL_ReleaseGPUTexture(xr->gpu, t);
+  return out ? 0 : -1;
+}
+
+/* ---------------------------------------------------------------- start up, and the frame loop */
+
+int main(int argc, char **argv) {
+  const char *patch = NULL, *shot = NULL;
+  double seconds = 0;
+  for (int i = 1; i < argc; i++) {
+    if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
+    else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
+    else if (argv[i][0] != '-') patch = argv[i];
+  }
+  int fake = getenv("FEZXR_FAKE_HANDS") != NULL;
+
+  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS)) { SDL_Log("SDL_Init: %s", SDL_GetError()); return 1; }
+  lock = SDL_CreateMutex();
+
+  /* 1) the synth and its screens, as the desktop app sets them up */
+  fez_init(&synth, (uint32_t)SDL_GetTicks() | 1);
+  desk_init(&desk, &synth);
+  pad_palette_init(&pad, &desk);                                /* the F3 palette of words in the editor */
+  desk.scope = scope_ring; desk.scope_head = &scope_head;
+  desk_set_canvas(&desk, pixels, PANEL_W, PANEL_H);
+  const char *home = getenv("HOME");                             /* the same patch folder as the desktop app: ~/FEZ/patches/ */
+  if (home) {
+    snprintf(desk.pat.dir, sizeof desk.pat.dir, "%s/FEZ/patches/", home);
+    SDL_CreateDirectory(desk.pat.dir);
+    desk_patches_refresh(&desk);
+  }
+  if (patch) desk_patches_load_path(&desk, patch);
+
+  /* 2) OpenXR, then the scene drawn in it */
+  Xr xr;
+  if (xr_init(&xr) != 0) { SDL_Quit(); return 1; }
+  Theremin th;
+  theremin_init(&th);
+  Scene sc;
+  int scene_ready = 0;                                            /* the scene needs the eyes' format: made once the session runs */
+
+  /* 3) the mirror window: the same picture, and the keyboard. Optional: with no display (a test) there is none. */
+  SDL_Window *win = SDL_CreateWindow("FEZ XR", PANEL_W, PANEL_H, SDL_WINDOW_RESIZABLE);
+  if (win && !SDL_ClaimWindowForGPUDevice(xr.gpu, win)) { SDL_Log("no mirror window: %s", SDL_GetError()); SDL_DestroyWindow(win); win = NULL; }
+  if (win) {
+    if (SDL_WindowSupportsGPUPresentMode(xr.gpu, win, SDL_GPU_PRESENTMODE_MAILBOX))   /* never let the window hold up the headset */
+      SDL_SetGPUSwapchainParameters(xr.gpu, win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_MAILBOX);
+    SDL_StartTextInput(win);
+  }
+
+  /* 4) sound */
+  SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, FEZ_SAMPLE_RATE };
+  SDL_AudioStream *audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, audio_cb, NULL);
+  if (!audio) SDL_Log("no sound: %s", SDL_GetError());
+  else SDL_ResumeAudioStreamDevice(audio);
+
+  Uint64 start = SDL_GetTicks(), last = start;
+  int quit = 0;
+  while (!quit && !xr.quit && !desk.quit) {
+    /* 5) the computer's events: the mirror window's keys, and closing it */
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) {
+      if (ev.type == SDL_EVENT_QUIT) quit = 1;
+      else if (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) key_event(&ev.key);
+      else if (ev.type == SDL_EVENT_TEXT_INPUT) {
+        SDL_LockMutex(lock);
+        for (const char *t = ev.text.text; *t; t++)
+          if ((unsigned char)*t >= 32 && (unsigned char)*t < 127 && !pad_desk_text(&pad, *t)) desk_text(&desk, *t);
+        SDL_UnlockMutex(lock);
+      } else if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        SDL_LockMutex(lock); desk_all_notes_off(&desk); SDL_UnlockMutex(lock);   /* the key ups will never come */
+      }
+    }
+
+    /* 6) OpenXR's events, and this frame's eyes and hands (xr_frame_begin waits for the headset: it paces the loop) */
+    xr_poll(&xr);
+    if (!xr.running) { SDL_Delay(10); continue; }
+    if (!scene_ready) {
+      if (scene_init(&sc, xr.gpu, xr.color_format, xr.depth_format, PANEL_W, PANEL_H) != 0) break;
+      scene_ready = 1;
+    }
+    int draw = xr_frame_begin(&xr);
+    if (fake) fake_hands(&xr, &th);
+    Uint64 now = SDL_GetTicks();
+
+    /* 7) with the synth locked: the hands and the screens' tick */
+    SDL_LockMutex(lock);
+    desk.peak = out_peak;
+    controllers(&xr, &th);
+    desk_tick(&desk, (double)(now - last));
+    SDL_UnlockMutex(lock);
+    last = now;
+
+    /* 8) without the lock: the FEZ picture, then the scene around it */
+    desk_draw(&desk);
+    pad_desk_draw(&pad);
+    scene_begin(&sc);
+    scene_panel(&sc, v3(0, -0.10f, -1.0f), 1.40f, 1.40f * PANEL_H / PANEL_W, 0.15f);
+    theremin_draw(&th, &sc, xr.hand);
+
+    SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(xr.gpu);
+    scene_upload(&sc, cb, pixels);
+    if (draw) for (int i = 0; i < xr.neyes; i++) scene_draw(&sc, cb, xr.eye[i].color, xr.eye[i].depth, xr.eye[i].w, xr.eye[i].h, xr.eye[i].view, xr.eye[i].proj);
+    if (win) {                                                      /* the mirror: the panel's picture, stretched to the window */
+      SDL_GPUTexture *wt; Uint32 ww, wh;
+      if (SDL_AcquireGPUSwapchainTexture(cb, win, &wt, &ww, &wh) && wt) {
+        SDL_GPUBlitInfo bi = { 0 };
+        bi.source.texture = sc.panel; bi.source.w = PANEL_W; bi.source.h = PANEL_H;
+        bi.destination.texture = wt; bi.destination.w = ww; bi.destination.h = wh;
+        bi.load_op = SDL_GPU_LOADOP_DONT_CARE; bi.filter = SDL_GPU_FILTER_LINEAR;
+        SDL_BlitGPUTexture(cb, &bi);
+      }
+    }
+    SDL_SubmitGPUCommandBuffer(cb);
+    xr_frame_end(&xr);                                              /* after the submit: the runtime takes the pictures as they are */
+
+    double secs = (now - start) / 1000.0;
+    if (shot && draw && secs >= 1.0) {
+      int ok = save_shot(&xr, &sc, shot) == 0;
+      SDL_LockMutex(lock);
+      SDL_Log("shot %s: %s; PITCH %d LPG %d", shot, ok ? "saved" : "FAILED", fez_reg_read(&synth, REG_PITCH), fez_reg_read(&synth, REG_LPG));
+      SDL_UnlockMutex(lock);
+      quit = 1;
+    }
+    if (seconds > 0 && secs >= seconds) quit = 1;
+  }
+
+  if (audio) SDL_DestroyAudioStream(audio);
+  if (scene_ready) { SDL_WaitForGPUIdle(xr.gpu); scene_free(&sc); }
+  if (win) { SDL_ReleaseWindowFromGPUDevice(xr.gpu, win); SDL_DestroyWindow(win); }
+  xr_shutdown(&xr);
+  SDL_DestroyMutex(lock);
+  SDL_Quit();
+  return 0;
+}

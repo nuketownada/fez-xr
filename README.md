@@ -1,0 +1,66 @@
+# FEZ in VR
+
+[FEZ](https://github.com/jonphilpott/fez), Jon Philpott's Forth-programmable synth, in a VR headset. This is the first
+cut: the whole desktop FEZ on a panel floating in front of you, the controllers as FEZ's sticks and buttons, and a
+theremin to play with your hands. The target is the Valve Index on Linux through SteamVR; anything with an OpenXR
+runtime should work.
+
+The synth and its screens are FEZ's own code, from the `fez/` submodule (a fork's branch carrying the `core/play.c`
+players, offered upstream as jonphilpott/fez#3). This repository adds only the OpenXR front end.
+
+## Running it
+
+You need Nix (flakes), a Vulkan GPU, and an OpenXR runtime.
+
+    git clone --recursive <this repository>
+    nix develop
+    make run            # start SteamVR first: it is the active OpenXR runtime once it has run
+
+A window on the computer shows the same picture as the panel. **It has the keyboard**, so click it and every desktop
+key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the KEYS piano, and the rest.
+
+## Playing
+
+| Control | What it does |
+| --- | --- |
+| Right trigger, held | the theremin plays: the right hand's distance from the antenna (the upright rod, to your right) is the pitch, nearer is higher, three octaves from an octave under STKROOT |
+| Left hand height | the theremin's loudness: over the loop (the ring to your left) is louder, down at it is silent |
+| Left trigger | how strongly the pitch is pulled to the notes of the STICKS scale (STKTYPE, STKSCALE): let go for every pitch in between, squeeze for the notes |
+| Thumbsticks | pots MP0..MP3, as the handheld's sticks: centred at rest, so a route swings its register around where the patch set it |
+| Right A, B; left A, B | fire pulsers P0, P1, P2, P3 (Touch: A B on the right, X Y on the left) |
+
+The theremin writes PITCH (with no new attack) and LPG while the right trigger is held, and sets LPG back to 0 when
+you let go, so a patch with LPG at 0 is silent between phrases. What it plays is `play_glide` in `fez/core/play.c`;
+`src/theremin.c` is only where the antenna and the loop are.
+
+## Without a headset
+
+`make sim` runs the program on Monado with the null compositor and a simulated headset: no headset, no screen, no
+sound card. Pretend hands hold still and play the theremin; after a second the left eye's view is saved as
+`sim-left-eye.ppm` and the synth's PITCH and LPG are printed. With the hands 10 cm from the antenna and 20 cm over the
+loop at half pull, it prints `PITCH 20598 LPG 18724`. `SIM_HANDS=0 ./tools/sim.sh ./fez-xr --shot x.ppm` runs it with
+no hands (`PITCH 15360 LPG 0`: nothing touched).
+
+## How it is put together
+
+    src/xr.c        OpenXR: the session, the eyes' swapchains, the frame loop, the controllers (actions and bindings for
+                    Index, Touch and the plain profile)
+    src/scene.c     drawing with SDL's GPU API: the FEZ picture on a panel, coloured boxes for the rest
+    src/theremin.c  the theremin's geometry, into core/play.c's glide
+    src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
+    shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
+    tools/sim.sh    Monado with no headset, for tests
+    fez/            FEZ itself (submodule)
+
+SDL's OpenXR support is on SDL's main branch and ships with SDL 3.6; until then `flake.nix` pins one commit of it and
+builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments that teach, nothing clever.
+
+## Not yet
+
+- Seeing your hands' controllers properly: they are small blocks for now.
+- Moving the panel; pointing at it to press its keys (the keyboard does it all for now).
+- The plugboard for the matrix, strikes timed by deceleration, the trombone.
+- A standalone headset build (Quest, Frame). The code is portable C and OpenXR; the packaging is the work.
+- Tested on the simulated headset only so far: the first run on a real Index is next.
+
+Co-authored by Ada and Joshua Perry.

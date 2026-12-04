@@ -1,0 +1,52 @@
+{
+  description = "FEZ in VR: the FEZ synth core with an OpenXR front end (SDL3 GPU + OpenXR)";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # SDL's OpenXR support (SDL_openxr.h, SDL_CreateGPUXRSession ...) is on SDL's main branch and will ship in SDL 3.6. Until
+    # then this pins one commit of main; move it on deliberately, since the XR API may still change before the release.
+    sdl-src = {
+      url = "github:libsdl-org/SDL/18772bbdd2981aee5e8eec36a0553c7554008757";
+      flake = false;
+    };
+  };
+
+  outputs = { self, nixpkgs, sdl-src }:
+    let
+      systems = [ "x86_64-linux" "aarch64-linux" ];
+      forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+
+      # nixpkgs' SDL3, built from the pinned main commit with OpenXR on. SDL loads the OpenXR loader by name at run time, so
+      # the name is replaced by its store path (as nixpkgs already does for libvulkan). The loader then finds the active
+      # runtime the usual way: ~/.config/openxr/1/active_runtime.json (SteamVR sets it), or XR_RUNTIME_JSON.
+      sdl3xr = pkgs: (pkgs.sdl3.overrideAttrs (old: {
+        version = "3.5.0-main-${builtins.substring 0 7 sdl-src.rev}";
+        src = sdl-src;
+        postPatch = (old.postPatch or "") + ''
+          substituteInPlace src/gpu/xr/SDL_openxrdyn.c \
+            --replace-fail '"libopenxr_loader.so.1"' '"${pkgs.openxr-loader}/lib/libopenxr_loader.so.1"'
+        '';
+        cmakeFlags = (old.cmakeFlags or [ ]) ++ [ (pkgs.lib.cmakeBool "SDL_GPU_OPENXR" true) ];
+        doCheck = false;   # SDL's own test suite: slow, and it tests SDL, not us
+      }));
+    in {
+      packages = forAll (pkgs: {
+        sdl3xr = sdl3xr pkgs;
+      });
+
+      devShells = forAll (pkgs: {
+        default = pkgs.mkShell {
+          packages = [
+            pkgs.gnumake
+            pkgs.pkg-config
+            pkgs.glslang                # glslangValidator: GLSL shaders to SPIR-V
+            pkgs.monado                 # an OpenXR runtime with a simulated headset, for testing without one
+            pkgs.vulkan-tools           # vulkaninfo
+          ];
+          buildInputs = [ (sdl3xr pkgs) pkgs.openxr-loader ];
+          # Monado's runtime, for `make sim` (see README). A real headset uses whatever runtime is active instead.
+          MONADO_RUNTIME_JSON = "${pkgs.monado}/share/openxr/1/openxr_monado.json";
+        };
+      });
+    };
+}

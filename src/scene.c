@@ -1,0 +1,204 @@
+/* What is drawn in the headset: see scene.h. */
+#include "scene.h"
+#include "palette.h"
+#include "scene_vert.h"          /* the shaders as SPIR-V words, made from shaders/ by the Makefile (glslangValidator) */
+#include "scene_frag.h"
+#include <math.h>
+#include <stddef.h>
+#include <string.h>
+
+static SDL_GPUShader *shader(SDL_GPUDevice *gpu, const uint32_t *code, size_t size, SDL_GPUShaderStage stage, Uint32 samplers, Uint32 uniforms) {
+  SDL_GPUShaderCreateInfo ci = { 0 };
+  ci.code = (const Uint8 *)code; ci.code_size = size; ci.entrypoint = "main";
+  ci.format = SDL_GPU_SHADERFORMAT_SPIRV; ci.stage = stage;
+  ci.num_samplers = samplers; ci.num_uniform_buffers = uniforms;
+  return SDL_CreateGPUShader(gpu, &ci);
+}
+
+static SDL_GPUTexture *texture(SDL_GPUDevice *gpu, int w, int h) {
+  /* B8G8R8A8: a 0xAARRGGBB pixel is the bytes B G R A in memory (every machine FEZ runs on is little-endian). _SRGB: the
+     FEZ palette is sRGB, so the GPU turns it into linear light when it samples, and back when it writes the sRGB eye. */
+  SDL_GPUTextureCreateInfo ci = { 0 };
+  ci.type = SDL_GPU_TEXTURETYPE_2D; ci.format = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB;
+  ci.width = (Uint32)w; ci.height = (Uint32)h; ci.layer_count_or_depth = 1; ci.num_levels = 1;
+  ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+  return SDL_CreateGPUTexture(gpu, &ci);
+}
+
+int scene_init(Scene *s, SDL_GPUDevice *gpu, SDL_GPUTextureFormat colour_format, SDL_GPUTextureFormat depth_format, int panel_w, int panel_h) {
+  memset(s, 0, sizeof *s);
+  s->gpu = gpu; s->panel_w = panel_w; s->panel_h = panel_h;
+
+  /* 1) the pipeline: one vertex layout, the two shaders, a depth test, no culling (the panel can be seen from behind) */
+  SDL_GPUShader *vs = shader(gpu, scene_vert, sizeof scene_vert, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+  SDL_GPUShader *fs = shader(gpu, scene_frag, sizeof scene_frag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+  if (!vs || !fs) { SDL_Log("scene: shaders: %s", SDL_GetError()); return -1; }
+  SDL_GPUVertexBufferDescription vb = { 0 };
+  vb.slot = 0; vb.pitch = sizeof(SceneVertex); vb.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+  SDL_GPUVertexAttribute at[3] = {
+    { 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(SceneVertex, x) },
+    { 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(SceneVertex, u) },
+    { 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(SceneVertex, r) } };
+  SDL_GPUColorTargetDescription ct = { 0 };
+  ct.format = colour_format;
+  SDL_GPUGraphicsPipelineCreateInfo pi = { 0 };
+  pi.vertex_shader = vs; pi.fragment_shader = fs;
+  pi.vertex_input_state.vertex_buffer_descriptions = &vb; pi.vertex_input_state.num_vertex_buffers = 1;
+  pi.vertex_input_state.vertex_attributes = at; pi.vertex_input_state.num_vertex_attributes = 3;
+  pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+  pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+  pi.depth_stencil_state.enable_depth_test = true; pi.depth_stencil_state.enable_depth_write = true;
+  pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+  pi.target_info.color_target_descriptions = &ct; pi.target_info.num_color_targets = 1;
+  pi.target_info.has_depth_stencil_target = true; pi.target_info.depth_stencil_format = depth_format;
+  s->pipe = SDL_CreateGPUGraphicsPipeline(gpu, &pi);
+  SDL_ReleaseGPUShader(gpu, vs); SDL_ReleaseGPUShader(gpu, fs);
+  if (!s->pipe) { SDL_Log("scene: pipeline: %s", SDL_GetError()); return -1; }
+
+  /* 2) textures: the panel (filled every frame) and a 1x1 white one for the boxes; a smooth sampler */
+  s->panel = texture(gpu, panel_w, panel_h);
+  s->white = texture(gpu, 1, 1);
+  SDL_GPUSamplerCreateInfo si = { 0 };
+  si.min_filter = SDL_GPU_FILTER_LINEAR; si.mag_filter = SDL_GPU_FILTER_LINEAR;
+  si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  s->sampler = SDL_CreateGPUSampler(gpu, &si);
+
+  /* 3) the buffers: one for the triangles, and two upload buffers (staging memory the CPU writes and the GPU copies from) */
+  SDL_GPUBufferCreateInfo bi = { SDL_GPU_BUFFERUSAGE_VERTEX, sizeof s->verts, 0 };
+  s->verts_gpu = SDL_CreateGPUBuffer(gpu, &bi);
+  SDL_GPUTransferBufferCreateInfo ti = { SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, sizeof s->verts, 0 };
+  s->vert_up = SDL_CreateGPUTransferBuffer(gpu, &ti);
+  ti.size = (Uint32)(panel_w * panel_h * 4);
+  s->panel_up = SDL_CreateGPUTransferBuffer(gpu, &ti);
+  if (!s->panel || !s->white || !s->sampler || !s->verts_gpu || !s->vert_up || !s->panel_up) { SDL_Log("scene: %s", SDL_GetError()); return -1; }
+
+  /* 4) the white pixel, once */
+  SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(gpu);
+  uint32_t *p = SDL_MapGPUTransferBuffer(gpu, s->panel_up, false);
+  *p = 0xffffffffu;
+  SDL_UnmapGPUTransferBuffer(gpu, s->panel_up);
+  SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cb);
+  SDL_GPUTextureTransferInfo src = { s->panel_up, 0, 1, 1 };
+  SDL_GPUTextureRegion dst = { 0 };
+  dst.texture = s->white; dst.w = 1; dst.h = 1; dst.d = 1;
+  SDL_UploadToGPUTexture(cp, &src, &dst, false);
+  SDL_EndGPUCopyPass(cp);
+  SDL_SubmitGPUCommandBuffer(cb);
+  return 0;
+}
+
+void scene_free(Scene *s) {
+  if (!s->gpu) return;
+  SDL_ReleaseGPUGraphicsPipeline(s->gpu, s->pipe);
+  SDL_ReleaseGPUSampler(s->gpu, s->sampler);
+  SDL_ReleaseGPUTexture(s->gpu, s->panel); SDL_ReleaseGPUTexture(s->gpu, s->white);
+  SDL_ReleaseGPUTransferBuffer(s->gpu, s->panel_up); SDL_ReleaseGPUTransferBuffer(s->gpu, s->vert_up);
+  SDL_ReleaseGPUBuffer(s->gpu, s->verts_gpu);
+  s->gpu = NULL;
+}
+
+/* ---------------------------------------------------------------- building the frame's triangles */
+
+void scene_begin(Scene *s) { s->nverts = 0; s->panel_on = 0; }
+
+static void vert(Scene *s, V3 p, float u, float v, Colour c) {
+  if (s->nverts >= SCENE_MAX_VERTS) return;                     /* a full list draws what it has */
+  SceneVertex *o = &s->verts[s->nverts++];
+  o->x = p.x; o->y = p.y; o->z = p.z; o->u = u; o->v = v; o->r = c.r; o->g = c.g; o->b = c.b; o->a = c.a;
+}
+
+static void quad(Scene *s, V3 tl, V3 tr, V3 bl, V3 br, Colour c) {   /* two triangles; u, v run 0..1 from the top left */
+  vert(s, tl, 0, 0, c); vert(s, tr, 1, 0, c); vert(s, bl, 0, 1, c);
+  vert(s, tr, 1, 0, c); vert(s, br, 1, 1, c); vert(s, bl, 0, 1, c);
+}
+
+void scene_panel(Scene *s, V3 centre, float width, float height, float tilt) {
+  if (s->nverts != 0) return;                                    /* the panel must be the first thing in the list */
+  V3 right = v3(width / 2, 0, 0);
+  V3 up = v3(0, cosf(tilt) * height / 2, -sinf(tilt) * height / 2);   /* tilted back: the top edge leans away */
+  Colour white = { 1, 1, 1, 1 };
+  quad(s, v3_add(v3_sub(centre, right), up), v3_add(v3_add(centre, right), up),
+          v3_sub(v3_sub(centre, right), up), v3_sub(v3_add(centre, right), up), white);
+  s->panel_on = 1;
+}
+
+void scene_box(Scene *s, V3 c, V3 h, Colour col) {
+  /* each face a little darker than the top, so the shape reads without any lighting */
+  static const float SHADE[6] = { 1.0f, 0.45f, 0.8f, 0.8f, 0.65f, 0.65f };   /* top, bottom, front, back, left, right */
+  V3 p[8];
+  for (int i = 0; i < 8; i++) p[i] = v3(c.x + (i & 1 ? h.x : -h.x), c.y + (i & 2 ? h.y : -h.y), c.z + (i & 4 ? h.z : -h.z));
+  static const int F[6][4] = { { 6, 7, 2, 3 }, { 0, 1, 4, 5 }, { 6, 7, 4, 5 }, { 2, 3, 0, 1 }, { 2, 6, 0, 4 }, { 7, 3, 5, 1 } };
+  for (int f = 0; f < 6; f++) {
+    Colour k = { col.r * SHADE[f], col.g * SHADE[f], col.b * SHADE[f], col.a };
+    quad(s, p[F[f][0]], p[F[f][1]], p[F[f][2]], p[F[f][3]], k);
+  }
+}
+
+static float linear(unsigned char srgb) {                        /* the sRGB curve undone */
+  float c = srgb / 255.0f;
+  return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+}
+
+Colour scene_ink(int i, float k) {
+  const unsigned char *c = FEZ_PALETTE[i];
+  Colour r = { linear(c[0]) * k, linear(c[1]) * k, linear(c[2]) * k, 1 };
+  return r;
+}
+
+/* ---------------------------------------------------------------- to the GPU, and drawing */
+
+void scene_upload(Scene *s, SDL_GPUCommandBuffer *cb, const uint32_t *pixels) {
+  size_t panel_bytes = (size_t)s->panel_w * (size_t)s->panel_h * 4, vert_bytes = (size_t)s->nverts * sizeof(SceneVertex);
+  /* cycle = true: if the GPU is still reading last frame's copy, SDL hands us fresh memory instead of waiting */
+  void *p = SDL_MapGPUTransferBuffer(s->gpu, s->panel_up, true);
+  memcpy(p, pixels, panel_bytes);
+  SDL_UnmapGPUTransferBuffer(s->gpu, s->panel_up);
+  if (vert_bytes) {
+    p = SDL_MapGPUTransferBuffer(s->gpu, s->vert_up, true);
+    memcpy(p, s->verts, vert_bytes);
+    SDL_UnmapGPUTransferBuffer(s->gpu, s->vert_up);
+  }
+  SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cb);
+  SDL_GPUTextureTransferInfo src = { s->panel_up, 0, (Uint32)s->panel_w, (Uint32)s->panel_h };
+  SDL_GPUTextureRegion dst = { 0 };
+  dst.texture = s->panel; dst.w = (Uint32)s->panel_w; dst.h = (Uint32)s->panel_h; dst.d = 1;
+  SDL_UploadToGPUTexture(cp, &src, &dst, true);
+  if (vert_bytes) {
+    SDL_GPUTransferBufferLocation vsrc = { s->vert_up, 0 };
+    SDL_GPUBufferRegion vdst = { s->verts_gpu, 0, (Uint32)vert_bytes };
+    SDL_UploadToGPUBuffer(cp, &vsrc, &vdst, true);
+  }
+  SDL_EndGPUCopyPass(cp);
+}
+
+void scene_draw(Scene *s, SDL_GPUCommandBuffer *cb, SDL_GPUTexture *target, SDL_GPUTexture *depth, int w, int h, Mat4 view, Mat4 proj) {
+  SDL_GPUColorTargetInfo ct = { 0 };
+  ct.texture = target; ct.load_op = SDL_GPU_LOADOP_CLEAR; ct.store_op = SDL_GPU_STOREOP_STORE;
+  ct.clear_color.r = 0.004f; ct.clear_color.g = 0.004f; ct.clear_color.b = 0.008f; ct.clear_color.a = 1;   /* nearly black, as FEZ is */
+  SDL_GPUDepthStencilTargetInfo dt = { 0 };
+  dt.texture = depth; dt.clear_depth = 1; dt.load_op = SDL_GPU_LOADOP_CLEAR; dt.store_op = SDL_GPU_STOREOP_DONT_CARE;
+  dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE; dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE; dt.cycle = true;
+  SDL_GPURenderPass *rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
+  if (s->nverts > 0) {
+    SDL_BindGPUGraphicsPipeline(rp, s->pipe);
+    SDL_GPUViewport vp = { 0, 0, (float)w, (float)h, 0, 1 };
+    SDL_SetGPUViewport(rp, &vp);
+    SDL_GPUBufferBinding vb = { s->verts_gpu, 0 };
+    SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+    Mat4 vp_mat = mat_mul(view, proj);
+    SDL_PushGPUVertexUniformData(cb, 0, &vp_mat, sizeof vp_mat);
+    int first = 0;
+    if (s->panel_on) {                                             /* the panel's 6 vertices, with the FEZ picture */
+      SDL_GPUTextureSamplerBinding tb = { s->panel, s->sampler };
+      SDL_BindGPUFragmentSamplers(rp, 0, &tb, 1);
+      SDL_DrawGPUPrimitives(rp, 6, 1, 0, 0);
+      first = 6;
+    }
+    if (s->nverts > first) {                                       /* everything else, plain colours */
+      SDL_GPUTextureSamplerBinding tb = { s->white, s->sampler };
+      SDL_BindGPUFragmentSamplers(rp, 0, &tb, 1);
+      SDL_DrawGPUPrimitives(rp, (Uint32)(s->nverts - first), 1, (Uint32)first, 0);
+    }
+  }
+  SDL_EndGPURenderPass(rp);
+}
