@@ -13,9 +13,17 @@ OpenXR front end.
 
 You need Nix (flakes), a Vulkan GPU, and an OpenXR runtime.
 
+    nix run github:nuketownada/fez-xr      # start SteamVR first: it is the active OpenXR runtime once it has run
+
+With no headset, `nix run github:nuketownada/fez-xr#sim -- --shot left.ppm` runs it on a simulated one and saves the
+left eye's picture (see Testing). `nix build` leaves the program in `result/bin/fez-xr`; `nix flake check` builds
+everything and runs FEZ's tests and ours.
+
+To work on it:
+
     git clone https://github.com/nuketownada/fez-xr.git && cd fez-xr
     nix develop
-    make run            # start SteamVR first: it is the active OpenXR runtime once it has run
+    make run            # or make sim, make test
 
 A window on the computer shows the same picture as the panel. **It has the keyboard**, so click it and every desktop
 key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the KEYS piano, and the rest.

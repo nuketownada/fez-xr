@@ -72,10 +72,44 @@
           runHook postInstall
         '';
       };
+
+      # The app itself: this repository's Makefile, against the three above. The check is `make test`.
+      fez-xr = pkgs: pkgs.stdenv.mkDerivation {
+        pname = "fez-xr";
+        version = "0.1-fez${(fez pkgs).version}";
+        src = self;
+        nativeBuildInputs = [ pkgs.pkg-config pkgs.glslang ];
+        buildInputs = [ (sdl3xr pkgs) pkgs.openxr-loader (fez pkgs) ];
+        doCheck = true;
+        checkPhase = "make test";
+        installPhase = "install -Dm755 fez-xr $out/bin/fez-xr";
+        meta.mainProgram = "fez-xr";
+      };
+
+      # `nix run .#sim`: the app on Monado's simulated headset, no headset or screen needed (tools/sim.sh, with Monado on
+      # the path). Arguments go to fez-xr: `nix run .#sim -- --shot left.ppm`.
+      sim = pkgs: pkgs.writeShellScriptBin "fez-xr-sim" ''
+        export PATH=${pkgs.lib.makeBinPath [ pkgs.monado pkgs.coreutils pkgs.bash ]}:$PATH
+        export MONADO_RUNTIME_JSON=${pkgs.monado}/share/openxr/1/openxr_monado.json
+        export SIM_LOG=''${SIM_LOG:-''${XDG_RUNTIME_DIR:-/tmp}/fez-xr-monado.log}
+        exec bash ${./tools/sim.sh} ${fez-xr pkgs}/bin/fez-xr "$@"
+      '';
     in {
       packages = forAll (pkgs: {
+        default = fez-xr pkgs;
+        fez-xr = fez-xr pkgs;
+        sim = sim pkgs;
         sdl3xr = sdl3xr pkgs;
         fez = fez pkgs;
+      });
+
+      # `nix flake check`: both builds, so FEZ's tests and ours
+      checks = forAll (pkgs: { fez = fez pkgs; fez-xr = fez-xr pkgs; });
+
+      # `nix run`: the app on the active OpenXR runtime (start SteamVR first). `nix run .#sim`: on a simulated headset.
+      apps = forAll (pkgs: {
+        default = { type = "app"; program = "${fez-xr pkgs}/bin/fez-xr"; };
+        sim = { type = "app"; program = "${sim pkgs}/bin/fez-xr-sim"; };
       });
 
       devShells = forAll (pkgs: {
