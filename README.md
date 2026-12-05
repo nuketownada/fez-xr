@@ -59,8 +59,9 @@ and keeps a point every 4 mm along the way. The replay lands exactly where the s
 they run round the drum: the present row along the bottom in gold, the generations before it stacked above, fading, as
 the CELLULAR page scrolls. The watched cell (CATAP) faces you, its column shaded; it flashes magenta when a cell is born
 there and fires CATRIG's pulser. In front of it, eight rule tiles: each shows three neighbours as they look on the drum
-and, beneath, what they make (gold: alive). FEZ's picture draws a cell's lower-numbered neighbour on its right, which
-the rule calls its left, so the tiles read as the pattern looks, not as Wolfram's numbering would. A plate under the
+and, beneath, what they make (gold: alive). As on FEZ's page, cell 0 is at the left and a cell's lower-numbered
+neighbour is on its left, the one the rule calls left, so the tiles read as Wolfram's numbering: Rule 30 looks as it
+does in the textbooks. A plate under the
 tiles shows RULE, TAP, the live cells and the pulser. The blank patch never steps the automaton (a block writing
 CASTEP does that; Rule 30 Rain is an example), but a quick grip on the drum steps it once.
 

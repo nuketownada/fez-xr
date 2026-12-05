@@ -32,27 +32,26 @@ void cellular_init(CellularView *c) {
   c->grab = -1;
 }
 
-/* The angle of a cell round the drum, 0 facing you, growing to your left: cell TAP faces you and TAP+1 is to its left,
-   as the CELLULAR page draws cell 15 at the left and cell 0 at the right. While the drum is held it is drawn turned with
-   the hand, between whole cells. */
-static float cell_angle(const CellularView *c, int bit) { return (bit - (c->tap_from + c->turned_by * (c->grab >= 0))) * STEP_ANGLE; }
+/* The angle of a cell round the drum, 0 facing you, growing to your left: cell TAP faces you and TAP+1 is to its right,
+   as the CELLULAR page draws cell 0 at the left and cell 15 at the right (FEZ's rule calls cell i - 1 the left neighbour).
+   While the drum is held it is drawn turned with the hand, between whole cells. */
+static float cell_angle(const CellularView *c, int bit) {
+  float facing = c->grab >= 0 ? c->tap_from + c->turned_by : c->tap;
+  return (facing - bit) * STEP_ANGLE;
+}
 
 static V3 round_axis(const CellularView *c, float angle, float r, float height) {   /* a point on a circle round the axis */
   return v3_add(v3_add(c->centre, v3(0, height, 0)), v3_add(v3_scale(c->toward, cosf(angle) * r), v3_scale(c->across, -sinf(angle) * r)));
 }
 
 V3 cellular_place(const CellularView *c, int bit, int age) {
-  float a = c->grab >= 0 ? cell_angle(c, bit) : (bit - c->tap) * STEP_ANGLE;
-  return round_axis(c, a, c->radius, age * c->row_h);
+  return round_axis(c, cell_angle(c, bit), c->radius, age * c->row_h);
 }
 
-/* The tiles run left to right as a picture of the rule would: by the pattern as you see it, 111 first, 000 last. The
-   picture draws a cell's lower-numbered neighbour on its right, and FEZ's rule calls that one "left" (the pattern is
-   left*4 + me*2 + right), so the bit a tile shows is its seen pattern read backwards. */
-int cellular_tile_bit(int k) {
-  int seen = 7 - k;                                               /* the pattern as you see it, left cell the high bit */
-  return ((seen & 1) << 2) | (seen & 2) | (seen >> 2);
-}
+/* The tiles run left to right as a picture of the rule would: 111 first, 000 last. The drum draws a cell's
+   lower-numbered neighbour on its left, which is the one FEZ's rule calls left (the pattern is left*4 + me*2 + right), so
+   the pattern as you see it is the rule's, and tile k shows bit 7 - k: Wolfram's numbering, read as in the textbooks. */
+int cellular_tile_bit(int k) { return 7 - k; }
 
 V3 cellular_tile(const CellularView *c, int k) {
   float x = (k - 3.5f) * (TILE_W + TILE_GAP);
@@ -140,12 +139,12 @@ void cellular_update(CellularView *c, FezSynth *s, const XrHand hands[2], double
 
   /* 3) turning: the drum follows the hand round the axis (near the axis the angle means little, so it waits), and the cell
         nearest to facing you becomes the watched one. Turning the drum's surface to your right brings the cells on the
-        left round to the front. */
+        left, the lower-numbered ones, round to the front. */
   if (c->grab >= 0) {
     V3 p = hands[c->grab].pos;
     if (level_distance(c, p) > 0.03f) {
       float a = angle_of(c, p);
-      c->turned_by += -wrap_angle(a - c->grab_angle) / STEP_ANGLE;
+      c->turned_by += wrap_angle(a - c->grab_angle) / STEP_ANGLE;
       c->grab_angle = a;
     }
     if (fabsf(c->turned_by) > 0.5f) c->turned = 1;
@@ -180,14 +179,14 @@ void cellular_draw(const CellularView *c, Scene *sc, const uint16_t *hist, int n
     Colour ink = age == 0 ? scene_ink(COL_AMB, 1) : scene_ink(COL_CYN, 1 - 0.8f * age / CELLULAR_ROWS);
     for (int b = 0; b < CELLS; b++) {
       if (!((bits >> b) & 1)) continue;
-      float a = c->grab >= 0 ? cell_angle(c, b) : (b - c->tap) * STEP_ANGLE;
+      float a = cell_angle(c, b);
       V3 tangent = v3_add(v3_scale(c->toward, -sinf(a)), v3_scale(c->across, -cosf(a)));
       float facing = 0.35f + 0.65f * (cosf(a) + 1) / 2;
       scene_quad(sc, cellular_place(c, b, age), v3_scale(tangent, half_w), v3_scale(up, half_h), scaled(ink, facing));
     }
   }
   /* 2) the watched column: a strip just inside the drum behind its cells, magenta for a moment at each birth */
-  float ta = c->grab >= 0 ? cell_angle(c, c->tap) : 0;
+  float ta = cell_angle(c, c->tap);
   V3 strip = round_axis(c, ta, c->radius - 0.004f, (CELLULAR_ROWS - 1) * c->row_h / 2);
   V3 tangent = v3_add(v3_scale(c->toward, -sinf(ta)), v3_scale(c->across, -cosf(ta)));
   Colour column = now_ms < c->flash_until ? scene_ink(COL_MAG, 1) : scene_ink(COL_SEL, 0.5f);
@@ -205,7 +204,7 @@ void cellular_draw(const CellularView *c, Scene *sc, const uint16_t *hist, int n
   /* 4) a present cell a hand is at: a frame behind it */
   for (int b = 0; b < CELLS; b++)
     if (hand_at(c, CA_AT_CELL, b)) {
-      float a = (b - c->tap) * STEP_ANGLE;
+      float a = cell_angle(c, b);
       V3 tg = v3_add(v3_scale(c->toward, -sinf(a)), v3_scale(c->across, -cosf(a)));
       scene_quad(sc, round_axis(c, a, c->radius - 0.002f, 0), v3_scale(tg, half_w * 1.3f), v3_scale(up, half_h * 1.6f), scene_ink(COL_SEL, 1));
     }
@@ -213,11 +212,11 @@ void cellular_draw(const CellularView *c, Scene *sc, const uint16_t *hist, int n
   float cw = TILE_W / 3;
   for (int k = 0; k < 8; k++) {
     V3 t = cellular_tile(c, k);
-    int bit = cellular_tile_bit(k), seen = 7 - k, makes = (c->rule >> bit) & 1;
+    int bit = cellular_tile_bit(k), makes = (c->rule >> bit) & 1;
     V3 back = v3_sub(t, v3_scale(c->toward, 0.002f));
     scene_quad(sc, back, v3_scale(c->across, TILE_W / 2), v3_scale(up, TILE_H / 2), scene_ink(hand_at(c, CA_AT_TILE, k) ? COL_SEL : COL_PNL, 1));
     for (int j = 0; j < 3; j++) {
-      int alive = (seen >> (2 - j)) & 1;
+      int alive = (bit >> (2 - j)) & 1;
       V3 p = v3_add(v3_add(t, v3_scale(c->across, (j - 1) * cw)), v3(0, TILE_H / 4, 0));
       scene_quad(sc, p, v3_scale(c->across, cw * 0.4f), v3_scale(up, cw * 0.4f), alive ? scene_ink(COL_CYN, 1) : scene_ink(COL_LINE, 0.5f));
     }

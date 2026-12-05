@@ -27,11 +27,11 @@ int main(void) {
   right->valid = 1; right->rot.w = 1; right->pos = v3(0, 0, 0);
   frame();
 
-  /* 1) where cells sit: the watched one faces you, the next one up is to its left, as the CELLULAR page draws them */
+  /* 1) where cells sit: the watched one faces you, the next one up is to its right, as the CELLULAR page draws them */
   int tap = reg(REG_CATAP);
-  V3 front = cellular_place(&c, tap, 0), left = cellular_place(&c, (tap + 1) % 16, 0), up = cellular_place(&c, tap, 3);
+  V3 front = cellular_place(&c, tap, 0), next = cellular_place(&c, (tap + 1) % 16, 0), up = cellular_place(&c, tap, 3);
   CHECK(v3_len(front) < v3_len(c.centre) - c.radius * 0.99f, "the watched cell faces where you stand");
-  CHECK(v3_dot(v3_sub(left, front), c.across) < 0, "the next cell is to its left");
+  CHECK(v3_dot(v3_sub(next, front), c.across) > 0, "the next cell is to its right");
   CHECK(fabsf(up.y - front.y - 3 * c.row_h) < 1e-5f, "older rows stack upward");
   CHECK(fabsf(c.across.x - c.toward.z) < 1e-5f && fabsf(c.across.z + c.toward.x) < 1e-5f, "across is your right as you face it");
 
@@ -40,8 +40,8 @@ int main(void) {
   for (int k = 0; k < 8; k++) bits |= 1 << cellular_tile_bit(k);
   CHECK(bits == 0xff, "eight tiles, eight bits");
   CHECK(cellular_tile_bit(0) == 7 && cellular_tile_bit(7) == 0, "111 first, 000 last");
-  CHECK(cellular_tile_bit(1) == 3 && cellular_tile_bit(3) == 1, "the seen 110 is FEZ's 011: the picture's left is the rule's right");
-  /* and the mirroring is FEZ's: with only the seen pattern 100 alive (a cell with a live neighbour on its left makes
+  CHECK(cellular_tile_bit(1) == 6 && cellular_tile_bit(3) == 4, "the seen 110 is FEZ's 110: the picture's left is the rule's left");
+  /* and it is FEZ's rule as drawn: with only the seen pattern 100 alive (a cell with a live neighbour on its left makes
      a cell), one live cell moves one to the right on the drum (on its front: seen from the front, the back runs the
      other way) */
   {
@@ -77,7 +77,7 @@ int main(void) {
   fez_reg_write(&s, REG_CAROW, row);
 
   /* 4) turning: take hold of the drum above the present row, carry the hand two cells to your right round the axis; the
-        cell that comes to the front is the one that was two to the left, and it is the watched one */
+        cell that comes to the front is the one that was two to the left, two down, and it is the watched one */
   unsigned gen = s.ca.gen;
   float r = c.radius + 0.02f, h = 8 * c.row_h;
   V3 on = v3_add(v3_add(c.centre, v3(0, h, 0)), v3_scale(c.toward, r));
@@ -89,7 +89,7 @@ int main(void) {
     float a = -2 * (2 * (float)FEZ_PI / 16) * i / 10;
     at(v3_add(v3_add(c.centre, v3(0, h, 0)), v3_add(v3_scale(c.toward, cosf(a) * r), v3_scale(c.across, -sinf(a) * r))));
   }
-  CHECK(reg(REG_CATAP) == (tap + 2) % 16, "turned two cells to the right: the watched cell is two along");
+  CHECK(reg(REG_CATAP) == (tap + 14) % 16, "turned two cells to the right: the watched cell is two back");
   squeeze(0);
   CHECK(c.grab < 0 && s.ca.gen == gen, "let go after turning: no step");
 
