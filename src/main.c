@@ -10,7 +10,8 @@
 
    Usage:  fez-xr [patch.fez] [--seconds S] [--shot FILE.ppm]
      --seconds S     quit after S seconds of frames (for tests)
-     --shot FILE     after the first second, save the left eye's view as a PPM picture, then quit
+     --shot FILE     after the first second (or after --seconds), save the left eye's view as a PPM picture, then quit
+     --look X,Y,Z    ... with the eye turned to look at that point of the room (metres; the Lorenz cube is at -1,0.15,-0.7)
    FEZXR_FAKE_HANDS=1 holds two pretend controllers in place (the right one near the antenna, its trigger down, the
    left one over the loop), for testing the theremin with no controllers. */
 #include <SDL3/SDL.h>
@@ -23,6 +24,7 @@
 #include "xr.h"
 #include "scene.h"
 #include "theremin.h"
+#include "lorenz.h"
 
 #define PANEL_W 1024              /* the FEZ picture: the desktop's home size, the Raspberry Pi LCD's */
 #define PANEL_H 600
@@ -145,8 +147,10 @@ static void fake_hands(Xr *xr, const Theremin *th) {
 
 /* ---------------------------------------------------------------- a picture of the left eye, for tests (--shot) */
 
-static int save_shot(Xr *xr, Scene *sc, const char *path) {
+static int save_shot(Xr *xr, Scene *sc, const char *path, const V3 *look) {
   XrEye *e = &xr->eye[0];
+  XrVector3f at = e->xv.pose.position;
+  Mat4 view = look ? mat_look(v3(at.x, at.y, at.z), *look) : e->view;   /* --look: from the same eye, turned to the point */
   SDL_GPUTextureCreateInfo ci = { 0 };
   ci.type = SDL_GPU_TEXTURETYPE_2D; ci.format = xr->color_format;
   ci.width = (Uint32)e->w; ci.height = (Uint32)e->h; ci.layer_count_or_depth = 1; ci.num_levels = 1;
@@ -156,7 +160,7 @@ static int save_shot(Xr *xr, Scene *sc, const char *path) {
   SDL_GPUTransferBuffer *tb = SDL_CreateGPUTransferBuffer(xr->gpu, &ti);
   if (!t || !tb) { SDL_Log("shot: %s", SDL_GetError()); return -1; }
   SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(xr->gpu);
-  scene_draw(sc, cb, t, e->depth, e->w, e->h, e->view, e->proj);
+  scene_draw(sc, cb, t, e->depth, e->w, e->h, view, e->proj);
   SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cb);
   SDL_GPUTextureRegion src = { 0 };
   src.texture = t; src.w = (Uint32)e->w; src.h = (Uint32)e->h; src.d = 1;
@@ -185,9 +189,11 @@ static int save_shot(Xr *xr, Scene *sc, const char *path) {
 int main(int argc, char **argv) {
   const char *patch = NULL, *shot = NULL;
   double seconds = 0;
+  V3 look; int has_look = 0;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
     else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
+    else if (!strcmp(argv[i], "--look") && i + 1 < argc) has_look = sscanf(argv[++i], "%f,%f,%f", &look.x, &look.y, &look.z) == 3;
     else if (argv[i][0] != '-') patch = argv[i];
   }
   int fake = getenv("FEZXR_FAKE_HANDS") != NULL;
@@ -214,6 +220,8 @@ int main(int argc, char **argv) {
   if (xr_init(&xr) != 0) { SDL_Quit(); return 1; }
   Theremin th;
   theremin_init(&th);
+  LorenzView lz;
+  lorenz_init(&lz);
   Scene sc;
   int scene_ready = 0;                                            /* the scene needs the eyes' format: made once the session runs */
 
@@ -265,6 +273,7 @@ int main(int argc, char **argv) {
     SDL_LockMutex(lock);
     desk.peak = out_peak;
     controllers(&xr, &th);
+    lorenz_update(&lz, &synth, xr.hand, (double)now);
     desk_tick(&desk, (double)(now - last));
     SDL_UnlockMutex(lock);
     last = now;
@@ -275,6 +284,7 @@ int main(int argc, char **argv) {
     scene_begin(&sc);
     scene_panel(&sc, v3(0, -0.10f, -1.0f), 1.40f, 1.40f * PANEL_H / PANEL_W, 0.15f);
     theremin_draw(&th, &sc, xr.hand);
+    lorenz_draw(&lz, &sc, (double)now);
 
     SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(xr.gpu);
     scene_upload(&sc, cb, pixels);
@@ -293,10 +303,11 @@ int main(int argc, char **argv) {
     xr_frame_end(&xr);                                              /* after the submit: the runtime takes the pictures as they are */
 
     double secs = (now - start) / 1000.0;
-    if (shot && draw && secs >= 1.0) {
-      int ok = save_shot(&xr, &sc, shot) == 0;
+    if (shot && draw && secs >= (seconds > 0 ? seconds : 1.0)) {   /* with --seconds too, the shot is taken then */
+      int ok = save_shot(&xr, &sc, shot, has_look ? &look : NULL) == 0;
       SDL_LockMutex(lock);
-      SDL_Log("shot %s: %s; PITCH %d LPG %d", shot, ok ? "saved" : "FAILED", fez_reg_read(&synth, REG_PITCH), fez_reg_read(&synth, REG_LPG));
+      SDL_Log("shot %s: %s; PITCH %d LPG %d; Lorenz trail %d points, LZX %d", shot, ok ? "saved" : "FAILED",
+              fez_reg_read(&synth, REG_PITCH), fez_reg_read(&synth, REG_LPG), lz.n, fez_reg_read(&synth, REG_LZX));
       SDL_UnlockMutex(lock);
       quit = 1;
     }

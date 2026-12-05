@@ -11,7 +11,7 @@
 #include <stdint.h>
 #include "vmath.h"
 
-#define SCENE_MAX_VERTS 6000
+#define SCENE_MAX_VERTS 30000   /* the Lorenz trail is most of it: 12 per segment */
 
 typedef struct { float x, y, z, u, v, r, g, b, a; } SceneVertex;
 typedef struct { float r, g, b, a; } Colour;   /* linear light, 0..1 (scene_ink converts a FEZ palette colour) */
@@ -37,6 +37,8 @@ void scene_begin(Scene *s);
    radians about its horizontal axis. */
 void scene_panel(Scene *s, V3 centre, float width, float height, float tilt);
 void scene_box(Scene *s, V3 centre, V3 half, Colour c);   /* a box lined up with the world's axes; half: half its size each way */
+/* A thin line from a to b, `width` metres across: two flat strips crossed along it, so it shows from any side. */
+void scene_segment(Scene *s, V3 a, V3 b, float width, Colour c);
 Colour scene_ink(int palette_index, float brightness);   /* a FEZ palette colour (COL_MAG ...) as linear light, scaled */
 /* Copy this frame's FEZ picture (0xAARRGGBB pixels, panel_w x panel_h) and triangles to the GPU. */
 void scene_upload(Scene *s, SDL_GPUCommandBuffer *cb, const uint32_t *pixels);

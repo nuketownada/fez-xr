@@ -5,7 +5,7 @@
 #   make            build ./fez-xr
 #   make run        run it on the active OpenXR runtime (SteamVR with the Index: start SteamVR first)
 #   make sim        run it on Monado's simulated headset, with no headset and no screen; saves sim-left-eye.ppm
-#   make test       FEZ's own tests (fez/), then the glide's (test/test_glide.c)
+#   make test       FEZ's own tests (fez/), then ours (test/: the glide and the Lorenz view)
 
 CC      ?= cc
 # -Wno-missing-field-initializers: OpenXR's own style is `XrFoo info = { XR_TYPE_FOO };`, the type set and the rest zero
@@ -38,14 +38,20 @@ run: fez-xr
 sim: fez-xr
 	./tools/sim.sh ./fez-xr --shot sim-left-eye.ppm
 
-# FEZ's own tests, then the glide's against a real FEZ synth (no headset or GPU needed)
-test: build/test_glide
+# FEZ's own tests, then ours against a real FEZ synth (no headset or GPU needed)
+test: build/test_glide build/test_lorenz
 	$(MAKE) -C fez test
 	./build/test_glide
+	./build/test_lorenz
 
 build/test_glide: test/test_glide.c src/glide.c src/glide.h $(FEZ_CORE) fez/core/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Ifez/core -Isrc $(FEZ_CORE) src/glide.c test/test_glide.c -o $@ -lm
+
+# (lorenz.c draws through scene.c, which uses SDL's GPU API, so this one links SDL; the test never draws)
+build/test_lorenz: test/test_lorenz.c src/lorenz.c src/lorenz.h src/scene.c $(SHADERS) $(FEZ_CORE) fez/core/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Ifez/core -Isrc -Ibuild $(XCFLAGS) $(FEZ_CORE) src/lorenz.c src/scene.c test/test_lorenz.c -o $@ $(XLIBS)
 
 clean:
 	rm -rf fez-xr build sim-left-eye.ppm

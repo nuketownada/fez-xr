@@ -28,6 +28,13 @@ key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the 
 | Left trigger | how strongly the pitch is pulled to the notes of the STICKS scale (STKTYPE, STKSCALE): let go for every pitch in between, squeeze for the notes |
 | Thumbsticks | pots MP0..MP3, as the handheld's sticks: centred at rest, so a route swings its register around where the patch set it |
 | Right A, B; left A, B | fire pulsers P0, P1, P2, P3 (Touch: A B on the right, X Y on the left) |
+| A grip, held inside the Lorenz cube | take hold of the attractor: move up and down for LZRATE (speed), left and right for LZRHO (shape; about 28 is the butterfly). Relative to where you took hold, like a knob |
+
+**The Lorenz attractor** floats to your upper left: FEZ's Lorenz device drawn in three dimensions, the last dozen
+seconds of its orbit as a trail fading up to cyan, the present as a gold point. It shows the registers the matrix reads
+(LZX, LZY, LZZ, each one's range filling the cube; Lorenz's Z is up), turned so the two wings spread across your view.
+The line between the wings is the plane where X crosses zero: when LZTRIG names a pulser, it flashes magenta each time
+the crossing fires it. The cube's edges show when a hand can take hold (dim) and while one holds it (gold).
 
 The theremin writes PITCH (with no new attack) and LPG while the right trigger is held, and sets LPG back to 0 when
 you let go, so a patch with LPG at 0 is silent between phrases. What it plays is the glide (`src/glide.c`: register
@@ -39,7 +46,8 @@ writes, and an optional pull toward the scale); `src/theremin.c` is only where t
 sound card. Pretend hands hold still and play the theremin; after a second the left eye's view is saved as
 `sim-left-eye.ppm` and the synth's PITCH and LPG are printed. With the hands 10 cm from the antenna and 20 cm over the
 loop at half pull, it prints `PITCH 20598 LPG 18724`. `SIM_HANDS=0 ./tools/sim.sh ./fez-xr --shot x.ppm` runs it with
-no hands (`PITCH 15360 LPG 0`: nothing touched).
+no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot after S seconds instead, and
+`--look X,Y,Z` turns the eye to a point of the room first: `--seconds 15 --look -1,0.15,-0.7` shows the Lorenz cube.
 
 ## How it is put together
 
@@ -48,9 +56,10 @@ no hands (`PITCH 15360 LPG 0`: nothing touched).
     src/scene.c     drawing with SDL's GPU API: the FEZ picture on a panel, coloured boxes for the rest
     src/glide.c     any pitch and loudness from register writes, with a pull toward the STICKS scale
     src/theremin.c  the theremin's geometry, into the glide
+    src/lorenz.c    the Lorenz attractor in the room, and taking hold of it
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
-    test/           the glide's tests (`make test` also runs FEZ's own)
+    test/           the glide's and the Lorenz view's tests (`make test` also runs FEZ's own)
     tools/sim.sh    Monado with no headset, for tests
     fez/            FEZ itself (submodule)
 
@@ -62,6 +71,8 @@ builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments 
 - Seeing your hands' controllers properly: they are small blocks for now.
 - Moving the panel; pointing at it to press its keys (the keyboard does it all for now).
 - The plugboard for the matrix, strikes timed by deceleration, the trombone.
+- The Lorenz trail takes one point a frame, so at high LZRATE (several loops a frame) it shows a jagged sample of the
+  orbit rather than the orbit; it would need the synth to keep every tick's point.
 - A standalone headset build (Quest, Frame). The code is portable C and OpenXR; the packaging is the work.
 
 Co-authored by Ada and Joshua Perry.

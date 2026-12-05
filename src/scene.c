@@ -134,6 +134,20 @@ void scene_box(Scene *s, V3 c, V3 h, Colour col) {
   }
 }
 
+void scene_segment(Scene *s, V3 a, V3 b, float width, Colour c) {
+  V3 d = v3_sub(b, a);
+  float len = v3_len(d);
+  if (len <= 0) return;
+  d = v3_scale(d, 1 / len);
+  /* two directions square to the line and to each other: across it and level (p), and across it and upright (q) */
+  V3 p = v3(d.z, 0, -d.x);                                       /* up x d, which is level */
+  float pl = v3_len(p);
+  p = pl > 1e-4f ? v3_scale(p, width / 2 / pl) : v3(width / 2, 0, 0);   /* (a line straight up: any level direction) */
+  V3 q = v3(d.y * p.z - d.z * p.y, d.z * p.x - d.x * p.z, d.x * p.y - d.y * p.x);   /* d x p: already width / 2 long */
+  quad(s, v3_sub(a, p), v3_add(a, p), v3_sub(b, p), v3_add(b, p), c);
+  quad(s, v3_sub(a, q), v3_add(a, q), v3_sub(b, q), v3_add(b, q), c);
+}
+
 static float linear(unsigned char srgb) {                        /* the sRGB curve undone */
   float c = srgb / 255.0f;
   return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);

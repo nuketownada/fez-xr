@@ -53,6 +53,18 @@ static inline Mat4 mat_projection(float left, float right, float up, float down,
   return r;
 }
 
+/* A view matrix for a camera at `pos` looking at `target`, upright (for test pictures aimed at one part of the scene). */
+static inline Mat4 mat_look(V3 pos, V3 target) {
+  V3 back = v3_sub(pos, target);                                 /* the camera looks down its own -z */
+  back = v3_scale(back, 1 / v3_len(back));
+  V3 right = v3(back.z, 0, -back.x);                             /* up x back, level */
+  right = v3_scale(right, 1 / v3_len(right));
+  V3 up = v3(back.y * right.z - back.z * right.y, back.z * right.x - back.x * right.z, back.x * right.y - back.y * right.x);
+  Mat4 r = {{ right.x, up.x, back.x, 0,  right.y, up.y, back.y, 0,  right.z, up.z, back.z, 0,
+              -v3_dot(right, pos), -v3_dot(up, pos), -v3_dot(back, pos), 1 }};
+  return r;
+}
+
 /* A point turned by a unit quaternion (for the controllers' axes). */
 static inline V3 quat_rotate(Quat q, V3 v) {
   V3 u = v3(q.x, q.y, q.z);
