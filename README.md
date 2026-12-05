@@ -5,14 +5,15 @@ cut: the whole desktop FEZ on a panel floating in front of you, the controllers 
 theremin to play with your hands. The target is the Valve Index on Linux through SteamVR; anything with an OpenXR
 runtime should work.
 
-The synth and its screens are FEZ's own code, from the `fez/` submodule: Jon's repository as it is, nothing forked.
-This repository adds only the OpenXR front end.
+The synth and its screens are FEZ's own code: Jon's repository as it is, nothing forked, built by `flake.nix` as a
+library (`libfez.a`, `pkg-config fez`) and checked there with FEZ's own test suite. This repository adds only the
+OpenXR front end.
 
 ## Running it
 
 You need Nix (flakes), a Vulkan GPU, and an OpenXR runtime.
 
-    git clone --recursive https://github.com/nuketownada/fez-xr.git && cd fez-xr
+    git clone https://github.com/nuketownada/fez-xr.git && cd fez-xr
     nix develop
     make run            # start SteamVR first: it is the active OpenXR runtime once it has run
 
@@ -65,9 +66,12 @@ no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot af
     src/lorenz.c    the Lorenz attractor in the room, and taking hold of it
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
-    test/           the glide's and the Lorenz view's tests (`make test` also runs FEZ's own)
+    test/           the glide's and the Lorenz view's tests (FEZ's own run when the flake builds it)
     tools/sim.sh    Monado with no headset, for tests
-    fez/            FEZ itself (submodule)
+
+**Which FEZ**: `flake.lock` pins a commit of github.com/jonphilpott/fez. `nix flake update fez-src` moves it to Jon's
+latest. To try a FEZ change you have not pushed, `nix develop --override-input fez-src path:../fez` builds against a
+local checkout.
 
 SDL's OpenXR support is on SDL's main branch and ships with SDL 3.6; until then `flake.nix` pins one commit of it and
 builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments that teach, nothing clever.

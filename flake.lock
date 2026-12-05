@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "fez-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796428828,
+        "narHash": "sha256-Vb9DDp2TWfDrxrO/rbur4Lwv8naMQWxYyy7Pt8x+gcw=",
+        "owner": "jonphilpott",
+        "repo": "fez",
+        "rev": "ee8223629a4f8192de6ba76960fbd4d00d61bb36",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jonphilpott",
+        "repo": "fez",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1796087880,
@@ -18,6 +34,7 @@
     },
     "root": {
       "inputs": {
+        "fez-src": "fez-src",
         "nixpkgs": "nixpkgs",
         "sdl-src": "sdl-src"
       }

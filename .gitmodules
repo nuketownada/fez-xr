@@ -1,4 +1,0 @@
-[submodule "fez"]
-	path = fez
-	url = https://github.com/jonphilpott/fez.git
-	branch = main
