@@ -37,8 +37,9 @@ sim: fez-xr
 	./tools/sim.sh ./fez-xr --shot sim-left-eye.ppm
 
 # ours, against a real FEZ synth (no headset or GPU needed)
-test: build/test_glide build/test_lorenz build/test_cellular
+test: build/test_glide build/test_theremin build/test_lorenz build/test_cellular
 	./build/test_glide
+	./build/test_theremin
 	./build/test_lorenz
 	./build/test_cellular
 
@@ -46,7 +47,11 @@ build/test_glide: test/test_glide.c src/glide.c src/glide.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc src/glide.c test/test_glide.c -o $@ $(FEZ_LIBS)
 
-# (lorenz.c draws through scene.c, which uses SDL's GPU API, so this one links SDL; the test never draws)
+# (theremin.c, lorenz.c and cellular.c draw through scene.c, which uses SDL's GPU API, so these link SDL; no test draws)
+build/test_theremin: test/test_theremin.c src/theremin.c src/theremin.h src/glide.c src/glide.h src/scene.c src/scene.h $(SHADERS)
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc -Ibuild $(XCFLAGS) src/theremin.c src/glide.c src/scene.c test/test_theremin.c -o $@ $(FEZ_LIBS) $(XLIBS)
+
 build/test_lorenz: test/test_lorenz.c src/lorenz.c src/lorenz.h src/scene.c src/scene.h $(SHADERS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc -Ibuild $(XCFLAGS) src/lorenz.c src/scene.c test/test_lorenz.c -o $@ $(FEZ_LIBS) $(XLIBS)

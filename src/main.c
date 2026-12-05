@@ -116,7 +116,7 @@ static void key_event(const SDL_KeyboardEvent *e) {
 
 /* Each frame, with the synth locked: the thumbsticks are pots MP0..MP3 (as the handheld's sticks are), the face buttons
    fire the pulsers (right A B, then left A B: P0 to P3, as the STICKS tab's A B X Y), and the hands play the theremin. */
-static void controllers(Xr *xr, Theremin *th) {
+static void controllers(Xr *xr, Theremin *th, double now_ms) {
   static int last_axis[4] = { 1, 1, 1, 1 };                     /* (not 0, so the first frame always sets the pots) */
   static int was[2][2];
   const XrHand *l = &xr->hand[HAND_LEFT], *r = &xr->hand[HAND_RIGHT];
@@ -130,7 +130,7 @@ static void controllers(Xr *xr, Theremin *th) {
     if (hands[h]->secondary && !was[h][1]) fez_pulse(&synth, 2 * h + 1);
     was[h][0] = hands[h]->primary; was[h][1] = hands[h]->secondary;
   }
-  theremin_update(th, &synth, l, r);
+  theremin_update(th, &synth, l, r, now_ms);
 }
 
 /* FEZXR_FAKE_HANDS: two controllers held still, for a test with no hands: the right one 10 cm from the antenna with its
@@ -275,7 +275,7 @@ int main(int argc, char **argv) {
     /* 7) with the synth locked: the hands and the screens' tick */
     SDL_LockMutex(lock);
     desk.peak = out_peak;
-    controllers(&xr, &th);
+    controllers(&xr, &th, (double)now);
     lorenz_update(&lz, &synth, xr.hand, (double)now);
     cellular_update(&ca, &synth, xr.hand, (double)now);
     desk_tick(&desk, (double)(now - last));

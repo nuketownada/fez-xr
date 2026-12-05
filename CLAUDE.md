@@ -49,6 +49,18 @@ A behaviour you add gets a test in `test/` against a real `FezSynth`, as the gli
 pretend hands (`XrHand`) through `*_update` and check the registers. Drawing is not tested. Check it with `make sim`
 and `--look X,Y,Z` (see the README), and look at the picture.
 
+## Working together: through git, not the filesystem
+
+People work with this repository through git, mostly not through a shared checkout: Josh tries a change with
+`nix run github:nuketownada/fez-xr` on the machine with the headset, and FEZ comes from Jon's GitHub, not from a
+directory beside this one. So:
+
+- A change isn't in anyone's hands until it is committed and pushed. Say which commit it is, and whether it's pushed.
+- Don't point people at files in a working tree ("try ./fez-xr", "see build/..."), and don't rely on files outside the
+  repository (`../fez`, a scratch directory). If something matters, it goes in the repository.
+- Flakes see only what git tracks: a new file must be `git add`ed (or `git add -N`) before `nix build` or
+  `nix flake check` will find it, or the check fails with "No rule to make target".
+
 ## Being honest about what has been tried
 
 The tests and the simulated headset check logic and geometry, not how it feels in a headset or how it sounds. Say
@@ -60,8 +72,9 @@ decides something, note it with the date and who, as FEZ's CLAUDE.md does: "(Jos
 
 - SDL's OpenXR support is not in a release yet (it ships with SDL 3.6). `flake.nix` pins a commit of SDL's main branch
   (`sdl-src`) and builds it with `SDL_GPU_OPENXR` on. Moving that pin can break the API.
-- The theremin writes PITCH (with no new attack) and LPG only while the right trigger is held, and sets LPG back to 0
-  on release: a patch with LPG 0 is silent between phrases by design.
+- The theremin writes PITCH (with no new attack), LPG and DRIVE only while the right trigger is held. On release LPG
+  goes to 0 (a patch with LPG 0 is silent between phrases, by design) and DRIVE goes back to the patch's. DRIVE on the
+  hand's height is direct for now; it should become a pot the patch routes once there is a patch UI (Josh, 5 Dec 2026).
 - The cellular drum: cell TAP faces you, TAP+1 is to its right (FEZ's page draws cell 0 at the left, and its rule calls
   cell i - 1 the left neighbour), so tile k shows rule bit 7 - k, Wolfram's numbering as printed.
 - Distances in the room are metres in OpenXR's local space, the origin where the head started, -Z ahead, +Y up.

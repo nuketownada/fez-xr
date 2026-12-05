@@ -33,6 +33,7 @@ key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the 
 | Control | What it does |
 | --- | --- |
 | Right trigger, held | the theremin plays: the right hand's distance from the antenna (the upright rod, to your right) is the pitch, nearer is higher, three octaves from an octave under STKROOT |
+| Right hand height, trigger held | DRIVE (the mixer's overdrive), relative to where you pulled the trigger: higher is more, lower is less, the patch's own DRIVE back when you let go |
 | Left hand height | the theremin's loudness: over the loop (the ring to your left) is louder, down at it is silent |
 | Left trigger | how strongly the pitch is pulled to the notes of the STICKS scale (STKTYPE, STKSCALE): let go for every pitch in between, squeeze for the notes |
 | Thumbsticks | pots MP0..MP3, as the handheld's sticks: centred at rest, so a route swings its register around where the patch set it |
@@ -66,7 +67,14 @@ tiles shows RULE, TAP, the live cells and the pulser. The blank patch never step
 CASTEP does that; Rule 30 Rain is an example), but a quick grip on the drum steps it once.
 
 The theremin writes PITCH (with no new attack) and LPG while the right trigger is held, and sets LPG back to 0 when
-you let go, so a patch with LPG at 0 is silent between phrases. What it plays is the glide (`src/glide.c`: register
+you let go, so a patch with LPG at 0 is silent between phrases. Ticks on the level line from the antenna toward your
+right hand mark every semitone (about 1.6 cm apart), taller and gold at each octave of STKROOT.
+
+The right hand's height is DRIVE, like a knob: wherever you pull the trigger is the patch's own DRIVE, and 30 cm higher
+than that is all of it (lower, none). The first 3 cm either way do nothing, so a hand that drifts while it plays leaves
+it alone, and DRIVE follows the hand with a short slew (60 ms). A grey collar on the antenna marks where you took hold
+and the dead zone; a gold one at your hand's height brightens with DRIVE. Letting go puts the patch's DRIVE back. This
+is meant to move to a pot (MP5 and up) once there is a patch UI, so the patch decides what the height does. What it plays is the glide (`src/glide.c`: register
 writes, and an optional pull toward the scale); `src/theremin.c` is only where the antenna and the loop are.
 
 ## Without a headset
@@ -90,7 +98,7 @@ no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot af
     src/cellular.c  the cellular automaton's drum, its rule tiles, and turning it
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
-    test/           the glide's, the Lorenz view's and the drum's tests (FEZ's own run when the flake builds it)
+    test/           the glide's, the theremin's, the Lorenz view's and the drum's tests (FEZ's own run when the flake builds it)
     tools/sim.sh    Monado with no headset, for tests
 
 **Which FEZ**: `flake.lock` pins a commit of github.com/jonphilpott/fez. `nix flake update fez-src` moves it to Jon's
