@@ -5,9 +5,8 @@ cut: the whole desktop FEZ on a panel floating in front of you, the controllers 
 theremin to play with your hands. The target is the Valve Index on Linux through SteamVR; anything with an OpenXR
 runtime should work.
 
-The synth and its screens are FEZ's own code, from the `fez/` submodule. The players in `core/play.c` are upstream
-(jonphilpott/fez#3); the glide the theremin uses is offered as jonphilpott/fez#5, and until it is merged the submodule
-follows that branch on a fork. This repository adds only the OpenXR front end.
+The synth and its screens are FEZ's own code, from the `fez/` submodule: Jon's repository as it is, nothing forked.
+This repository adds only the OpenXR front end.
 
 ## Running it
 
@@ -31,8 +30,8 @@ key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the 
 | Right A, B; left A, B | fire pulsers P0, P1, P2, P3 (Touch: A B on the right, X Y on the left) |
 
 The theremin writes PITCH (with no new attack) and LPG while the right trigger is held, and sets LPG back to 0 when
-you let go, so a patch with LPG at 0 is silent between phrases. What it plays is `play_glide` in `fez/core/play.c`;
-`src/theremin.c` is only where the antenna and the loop are.
+you let go, so a patch with LPG at 0 is silent between phrases. What it plays is the glide (`src/glide.c`: register
+writes, and an optional pull toward the scale); `src/theremin.c` is only where the antenna and the loop are.
 
 ## Without a headset
 
@@ -47,9 +46,11 @@ no hands (`PITCH 15360 LPG 0`: nothing touched).
     src/xr.c        OpenXR: the session, the eyes' swapchains, the frame loop, the controllers (actions and bindings for
                     Index, Touch and the plain profile)
     src/scene.c     drawing with SDL's GPU API: the FEZ picture on a panel, coloured boxes for the rest
-    src/theremin.c  the theremin's geometry, into core/play.c's glide
+    src/glide.c     any pitch and loudness from register writes, with a pull toward the STICKS scale
+    src/theremin.c  the theremin's geometry, into the glide
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
+    test/           the glide's tests (`make test` also runs FEZ's own)
     tools/sim.sh    Monado with no headset, for tests
     fez/            FEZ itself (submodule)
 

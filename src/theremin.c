@@ -16,7 +16,7 @@ void theremin_init(Theremin *t) {
   t->antenna_height = 0.80f;
   t->loop = v3(-0.40f, -0.50f, -0.35f);     /* to the left, a little lower than the chest */
   t->loop_radius = 0.10f;
-  play_glide_init(&t->glide);
+  glide_init(&t->glide);
   t->playing = 0; t->above = t->level = t->snap = 0;
 }
 
@@ -25,7 +25,7 @@ static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 void theremin_update(Theremin *t, FezSynth *s, const XrHand *left, const XrHand *right) {
   int on = right->valid && right->trigger > ON_TRIGGER;
   if (!on) {
-    if (t->playing) play_glide_release(&t->glide, s);           /* let go: the gate shuts, and LPG is the patch's again */
+    if (t->playing) glide_release(&t->glide, s);           /* let go: the gate shuts, and LPG is the patch's again */
     t->playing = 0;
     return;
   }
@@ -37,7 +37,7 @@ void theremin_update(Theremin *t, FezSynth *s, const XrHand *left, const XrHand 
   t->level = left->valid ? clamp01((left->pos.y - t->loop.y) / LOOP_SPAN) : 0;
   /* 3) the pull toward the scale: the left trigger */
   t->snap = left->valid ? clamp01(left->trigger) : 0;
-  play_glide(&t->glide, s, t->above, t->level, t->snap);
+  glide_play(&t->glide, s, t->above, t->level, t->snap);
   t->playing = 1;
 }
 

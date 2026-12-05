@@ -5,7 +5,7 @@
 #   make            build ./fez-xr
 #   make run        run it on the active OpenXR runtime (SteamVR with the Index: start SteamVR first)
 #   make sim        run it on Monado's simulated headset, with no headset and no screen; saves sim-left-eye.ppm
-#   make test       FEZ's own tests (fez/), which include the players the theremin uses
+#   make test       FEZ's own tests (fez/), then the glide's (test/test_glide.c)
 
 CC      ?= cc
 # -Wno-missing-field-initializers: OpenXR's own style is `XrFoo info = { XR_TYPE_FOO };`, the type set and the rest zero
@@ -38,8 +38,14 @@ run: fez-xr
 sim: fez-xr
 	./tools/sim.sh ./fez-xr --shot sim-left-eye.ppm
 
-test:
+# FEZ's own tests, then the glide's against a real FEZ synth (no headset or GPU needed)
+test: build/test_glide
 	$(MAKE) -C fez test
+	./build/test_glide
+
+build/test_glide: test/test_glide.c src/glide.c src/glide.h $(FEZ_CORE) fez/core/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Ifez/core -Isrc $(FEZ_CORE) src/glide.c test/test_glide.c -o $@ -lm
 
 clean:
 	rm -rf fez-xr build sim-left-eye.ppm

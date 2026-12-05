@@ -1,4 +1,4 @@
 [submodule "fez"]
 	path = fez
-	url = https://github.com/nuketownada/fez.git
-	branch = play-glide
+	url = https://github.com/jonphilpott/fez.git
+	branch = main

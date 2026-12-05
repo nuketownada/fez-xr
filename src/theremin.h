@@ -3,12 +3,12 @@
 
    It sounds only while the right trigger is held, so hands at rest are silent and the patch's own LPG is left alone the
    rest of the time. The left trigger is the pull toward the scale (the STICKS scale: STKTYPE, STKSCALE over STKROOT):
-   let go for every pitch in between, squeeze for the notes. What it plays is core/play.c's glide; this file is only
+   let go for every pitch in between, squeeze for the notes. What it plays is the glide (glide.c); this file is only
    where things are and how far apart. */
 #ifndef FEZXR_THEREMIN_H
 #define FEZXR_THEREMIN_H
 
-#include "play.h"
+#include "glide.h"
 #include "xr.h"
 #include "scene.h"
 
@@ -17,7 +17,7 @@ typedef struct {
   float antenna_height;
   V3 loop;                    /* the centre of the volume loop (a level ring) */
   float loop_radius;
-  PlayGlide glide;
+  Glide glide;
   int playing;                /* the right trigger is held and the right hand is tracked */
   float above, level, snap;   /* what it played last: semitones over the root, loudness 0..1, pull 0..1 (for drawing) */
 } Theremin;
