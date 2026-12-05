@@ -25,6 +25,7 @@
 #include "scene.h"
 #include "theremin.h"
 #include "lorenz.h"
+#include "cellular.h"
 
 #define PANEL_W 1024              /* the FEZ picture: the desktop's home size, the Raspberry Pi LCD's */
 #define PANEL_H 600
@@ -222,6 +223,8 @@ int main(int argc, char **argv) {
   theremin_init(&th);
   LorenzView lz;
   lorenz_init(&lz);
+  CellularView ca;
+  cellular_init(&ca);
   Scene sc;
   int scene_ready = 0;                                            /* the scene needs the eyes' format: made once the session runs */
 
@@ -274,6 +277,7 @@ int main(int argc, char **argv) {
     desk.peak = out_peak;
     controllers(&xr, &th);
     lorenz_update(&lz, &synth, xr.hand, (double)now);
+    cellular_update(&ca, &synth, xr.hand, (double)now);
     desk_tick(&desk, (double)(now - last));
     SDL_UnlockMutex(lock);
     last = now;
@@ -285,6 +289,7 @@ int main(int argc, char **argv) {
     scene_panel(&sc, v3(0, -0.10f, -1.0f), 1.40f, 1.40f * PANEL_H / PANEL_W, 0.15f);
     theremin_draw(&th, &sc, xr.hand);
     lorenz_draw(&lz, &sc, (double)now);
+    cellular_draw(&ca, &sc, desk.dev.ca_hist, desk.dev.ca_n, (double)now);
 
     SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(xr.gpu);
     scene_upload(&sc, cb, pixels);

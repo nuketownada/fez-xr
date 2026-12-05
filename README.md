@@ -38,6 +38,10 @@ key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the 
 | Thumbsticks | pots MP0..MP3, as the handheld's sticks: centred at rest, so a route swings its register around where the patch set it |
 | Right A, B; left A, B | fire pulsers P0, P1, P2, P3 (Touch: A B on the right, X Y on the left) |
 | A grip, held inside the Lorenz cube | take hold of the attractor: move up and down for LZRATE (speed), left and right for LZRHO (shape; about 28 is the butterfly). Relative to where you took hold, like a knob |
+| A grip on a cell of the drum's bottom (gold) row | flip that cell (CAROW) |
+| A grip on a rule tile | flip that bit of CARULE |
+| A grip on the drum, turned | the cell that comes round to face you is the watched one (CATAP) |
+| A quick grip on the drum, not turned | run one generation (CASTEP), as Space does on the CELLULAR page |
 
 **The Lorenz attractor** floats to your upper left: FEZ's Lorenz device drawn in three dimensions, the last dozen
 metres of its orbit as a trail fading up to cyan, the present as a gold point. It shows the registers the matrix reads
@@ -51,6 +55,15 @@ The trail is the whole path, however fast it runs: the synth ticks a few times b
 replays those ticks on a copy of the attractor with FEZ's own `fez_lz_advance`, from where it was at the last look,
 and keeps a point every 4 mm along the way. The replay lands exactly where the synth did.
 
+**The cellular automaton** is a drum to your right. FEZ's 16 cells are a ring (cell 15's neighbour is cell 0), so here
+they run round the drum: the present row along the bottom in gold, the generations before it stacked above, fading, as
+the CELLULAR page scrolls. The watched cell (CATAP) faces you, its column shaded; it flashes magenta when a cell is born
+there and fires CATRIG's pulser. In front of it, eight rule tiles: each shows three neighbours as they look on the drum
+and, beneath, what they make (gold: alive). FEZ's picture draws a cell's lower-numbered neighbour on its right, which
+the rule calls its left, so the tiles read as the pattern looks, not as Wolfram's numbering would. A plate under the
+tiles shows RULE, TAP, the live cells and the pulser. The blank patch never steps the automaton (a block writing
+CASTEP does that; Rule 30 Rain is an example), but a quick grip on the drum steps it once.
+
 The theremin writes PITCH (with no new attack) and LPG while the right trigger is held, and sets LPG back to 0 when
 you let go, so a patch with LPG at 0 is silent between phrases. What it plays is the glide (`src/glide.c`: register
 writes, and an optional pull toward the scale); `src/theremin.c` is only where the antenna and the loop are.
@@ -62,7 +75,8 @@ sound card. Pretend hands hold still and play the theremin; after a second the l
 `sim-left-eye.ppm` and the synth's PITCH and LPG are printed. With the hands 10 cm from the antenna and 20 cm over the
 loop at half pull, it prints `PITCH 20598 LPG 18724`. `SIM_HANDS=0 ./tools/sim.sh ./fez-xr --shot x.ppm` runs it with
 no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot after S seconds instead, and
-`--look X,Y,Z` turns the eye to a point of the room first: `--seconds 15 --look -1,0.15,-0.7` shows the Lorenz cube.
+`--look X,Y,Z` turns the eye to a point of the room first: `--seconds 15 --look -1,0.15,-0.7` shows the Lorenz cube,
+`--look 0.85,0,-0.5` the drum.
 
 ## How it is put together
 
@@ -72,9 +86,10 @@ no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot af
     src/glide.c     any pitch and loudness from register writes, with a pull toward the STICKS scale
     src/theremin.c  the theremin's geometry, into the glide
     src/lorenz.c    the Lorenz attractor in the room, and taking hold of it
+    src/cellular.c  the cellular automaton's drum, its rule tiles, and turning it
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
-    test/           the glide's and the Lorenz view's tests (FEZ's own run when the flake builds it)
+    test/           the glide's, the Lorenz view's and the drum's tests (FEZ's own run when the flake builds it)
     tools/sim.sh    Monado with no headset, for tests
 
 **Which FEZ**: `flake.lock` pins a commit of github.com/jonphilpott/fez. `nix flake update fez-src` moves it to Jon's

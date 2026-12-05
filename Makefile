@@ -5,7 +5,7 @@
 #   make            build ./fez-xr
 #   make run        run it on the active OpenXR runtime (SteamVR with the Index: start SteamVR first)
 #   make sim        run it on Monado's simulated headset, with no headset and no screen; saves sim-left-eye.ppm
-#   make test       our tests (test/: the glide and the Lorenz view); FEZ's own run when the flake builds it
+#   make test       our tests (test/: the glide, the Lorenz view and the cellular drum); FEZ's own run when the flake builds it
 
 CC      ?= cc
 # -Wno-missing-field-initializers: OpenXR's own style is `XrFoo info = { XR_TYPE_FOO };`, the type set and the rest zero
@@ -37,9 +37,10 @@ sim: fez-xr
 	./tools/sim.sh ./fez-xr --shot sim-left-eye.ppm
 
 # ours, against a real FEZ synth (no headset or GPU needed)
-test: build/test_glide build/test_lorenz
+test: build/test_glide build/test_lorenz build/test_cellular
 	./build/test_glide
 	./build/test_lorenz
+	./build/test_cellular
 
 build/test_glide: test/test_glide.c src/glide.c src/glide.h
 	@mkdir -p build
@@ -49,6 +50,10 @@ build/test_glide: test/test_glide.c src/glide.c src/glide.h
 build/test_lorenz: test/test_lorenz.c src/lorenz.c src/lorenz.h src/scene.c src/scene.h $(SHADERS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc -Ibuild $(XCFLAGS) src/lorenz.c src/scene.c test/test_lorenz.c -o $@ $(FEZ_LIBS) $(XLIBS)
+
+build/test_cellular: test/test_cellular.c src/cellular.c src/cellular.h src/scene.c src/scene.h $(SHADERS)
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc -Ibuild $(XCFLAGS) src/cellular.c src/scene.c test/test_cellular.c -o $@ $(FEZ_LIBS) $(XLIBS)
 
 clean:
 	rm -rf fez-xr build sim-left-eye.ppm

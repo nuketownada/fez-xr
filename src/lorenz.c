@@ -170,7 +170,10 @@ void lorenz_draw(const LorenzView *l, Scene *sc, double now_ms) {
       }
   }
   /* 5) the plate under the cube's front edge: RATE and RHO as the LORENZ page shows them, the numbers gold while held */
-  Canvas c = { sc->label, SCENE_LABEL_W, SCENE_LABEL_H, 0, 0, SCENE_LABEL_W, SCENE_LABEL_H };
+  V3 under = v3_add(v3_add(l->centre, v3_scale(l->toward, l->half)), v3(0, -l->half - 0.04f, 0));
+  uint32_t *px = scene_label(sc, under, l->across, 0.20f);
+  if (!px) return;
+  Canvas c = { px, SCENE_LABEL_W, SCENE_LABEL_H, 0, 0, SCENE_LABEL_W, SCENE_LABEL_H };
   char rate[32], rho[32];
   lorenz_plate_text(l, rate, rho);
   uint32_t value = gfx_colour(l->grab >= 0 ? COL_AMB : COL_FG), name = gfx_colour(COL_CYN);
@@ -178,6 +181,4 @@ void lorenz_draw(const LorenzView *l, Scene *sc, double now_ms) {
   gfx_frame(&c, 0, 0, SCENE_LABEL_W, SCENE_LABEL_H, gfx_colour(COL_LINE));
   gfx_text(&c, 8, 5, "RATE", 3, name);  gfx_text(&c, 8 + 4 * 15, 5, rate, 3, value);
   gfx_text(&c, 8, 34, "RHO", 3, name);  gfx_text(&c, 8 + 4 * 15, 34, rho, 3, value);
-  V3 under = v3_add(v3_add(l->centre, v3_scale(l->toward, l->half)), v3(0, -l->half - 0.04f, 0));
-  scene_label(sc, under, l->across, 0.20f);
 }
