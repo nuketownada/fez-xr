@@ -2,6 +2,9 @@
    theremin's antenna and volume loop, the hands). The scene is rebuilt every frame as one list of triangles in world
    coordinates, so drawing an eye is one camera matrix and two draw calls.
 
+   One small picture besides the panel: a label plate (`label`, drawn into by the caller with FEZ's gfx.c, shown with
+   scene_label), for numbers that belong beside a thing in the room rather than on the panel.
+
    Per frame:  scene_begin, scene_panel, scene_box ...  then scene_upload (in a command buffer, before any eye), then
    scene_draw once per eye. */
 #ifndef FEZXR_SCENE_H
@@ -11,7 +14,9 @@
 #include <stdint.h>
 #include "vmath.h"
 
-#define SCENE_MAX_VERTS 30000   /* the Lorenz trail is most of it: 12 per segment */
+#define SCENE_MAX_VERTS 40000   /* the Lorenz trail is most of it: 12 per segment */
+#define SCENE_LABEL_W   320     /* the label plate's picture, pixels */
+#define SCENE_LABEL_H   64
 
 typedef struct { float x, y, z, u, v, r, g, b, a; } SceneVertex;
 typedef struct { float r, g, b, a; } Colour;   /* linear light, 0..1 (scene_ink converts a FEZ palette colour) */
@@ -20,13 +25,16 @@ typedef struct {
   SDL_GPUDevice *gpu;
   SDL_GPUGraphicsPipeline *pipe;
   SDL_GPUSampler *sampler;
-  SDL_GPUTexture *panel, *white;
-  SDL_GPUTransferBuffer *panel_up, *vert_up;
+  SDL_GPUTexture *panel, *white, *label_tex;
+  SDL_GPUTransferBuffer *panel_up, *label_up, *vert_up;
   SDL_GPUBuffer *verts_gpu;
   int panel_w, panel_h;
   SceneVertex verts[SCENE_MAX_VERTS];
   int nverts;              /* this frame's triangles: the first 6 (if panel_on) are the panel, the rest are boxes */
   int panel_on;
+  uint32_t label[SCENE_LABEL_W * SCENE_LABEL_H];   /* the label's picture, 0xAARRGGBB like the panel's */
+  SceneVertex label_verts[6];
+  int label_on;            /* scene_label was called this frame */
 } Scene;
 
 /* colour_format and depth_format: the eyes' (xr.h). The panel is panel_w x panel_h pixels of the FEZ screen. 0 on success. */
@@ -39,6 +47,9 @@ void scene_panel(Scene *s, V3 centre, float width, float height, float tilt);
 void scene_box(Scene *s, V3 centre, V3 half, Colour c);   /* a box lined up with the world's axes; half: half its size each way */
 /* A thin line from a to b, `width` metres across: two flat strips crossed along it, so it shows from any side. */
 void scene_segment(Scene *s, V3 a, V3 b, float width, Colour c);
+/* The label plate: `label` shown as a rectangle `width` metres across (its height in proportion), centred at `centre`,
+   upright, its text running along the level direction `across`. Opaque, like FEZ's black screen. One a frame. */
+void scene_label(Scene *s, V3 centre, V3 across, float width);
 Colour scene_ink(int palette_index, float brightness);   /* a FEZ palette colour (COL_MAG ...) as linear light, scaled */
 /* Copy this frame's FEZ picture (0xAARRGGBB pixels, panel_w x panel_h) and triangles to the GPU. */
 void scene_upload(Scene *s, SDL_GPUCommandBuffer *cb, const uint32_t *pixels);

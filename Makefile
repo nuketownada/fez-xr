@@ -49,9 +49,9 @@ build/test_glide: test/test_glide.c src/glide.c src/glide.h $(FEZ_CORE) fez/core
 	$(CC) $(CFLAGS) -Ifez/core -Isrc $(FEZ_CORE) src/glide.c test/test_glide.c -o $@ -lm
 
 # (lorenz.c draws through scene.c, which uses SDL's GPU API, so this one links SDL; the test never draws)
-build/test_lorenz: test/test_lorenz.c src/lorenz.c src/lorenz.h src/scene.c $(SHADERS) $(FEZ_CORE) fez/core/*.h
+build/test_lorenz: test/test_lorenz.c src/lorenz.c src/lorenz.h src/scene.c src/scene.h $(SHADERS) $(FEZ_CORE) fez/core/*.h fez/desk/gfx.c
 	@mkdir -p build
-	$(CC) $(CFLAGS) -Ifez/core -Isrc -Ibuild $(XCFLAGS) $(FEZ_CORE) src/lorenz.c src/scene.c test/test_lorenz.c -o $@ $(XLIBS)
+	$(CC) $(CFLAGS) -Ifez/core -Ifez/desk -Isrc -Ibuild $(XCFLAGS) $(FEZ_CORE) fez/desk/gfx.c src/lorenz.c src/scene.c test/test_lorenz.c -o $@ $(XLIBS)
 
 clean:
 	rm -rf fez-xr build sim-left-eye.ppm

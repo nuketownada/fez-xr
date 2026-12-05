@@ -31,10 +31,16 @@ key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the 
 | A grip, held inside the Lorenz cube | take hold of the attractor: move up and down for LZRATE (speed), left and right for LZRHO (shape; about 28 is the butterfly). Relative to where you took hold, like a knob |
 
 **The Lorenz attractor** floats to your upper left: FEZ's Lorenz device drawn in three dimensions, the last dozen
-seconds of its orbit as a trail fading up to cyan, the present as a gold point. It shows the registers the matrix reads
+metres of its orbit as a trail fading up to cyan, the present as a gold point. It shows the registers the matrix reads
 (LZX, LZY, LZZ, each one's range filling the cube; Lorenz's Z is up), turned so the two wings spread across your view.
 The line between the wings is the plane where X crosses zero: when LZTRIG names a pulser, it flashes magenta each time
-the crossing fires it. The cube's edges show when a hand can take hold (dim) and while one holds it (gold).
+the crossing fires it. The cube's edges show when a hand can take hold (dim) and while one holds it (gold). A plate
+under it shows RATE and RHO as the LORENZ page does (the register, then the speed in the attractor's time units a
+second, or rho), the numbers gold while you hold it.
+
+The trail is the whole path, however fast it runs: the synth ticks a few times between frames, so each frame the view
+replays those ticks on a copy of the attractor with FEZ's own `fez_lz_advance`, from where it was at the last look,
+and keeps a point every 4 mm along the way. The replay lands exactly where the synth did.
 
 The theremin writes PITCH (with no new attack) and LPG while the right trigger is held, and sets LPG back to 0 when
 you let go, so a patch with LPG at 0 is silent between phrases. What it plays is the glide (`src/glide.c`: register
@@ -71,8 +77,6 @@ builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments 
 - Seeing your hands' controllers properly: they are small blocks for now.
 - Moving the panel; pointing at it to press its keys (the keyboard does it all for now).
 - The plugboard for the matrix, strikes timed by deceleration, the trombone.
-- The Lorenz trail takes one point a frame, so at high LZRATE (several loops a frame) it shows a jagged sample of the
-  orbit rather than the orbit; it would need the synth to keep every tick's point.
 - A standalone headset build (Quest, Frame). The code is portable C and OpenXR; the packaging is the work.
 
 Co-authored by Ada and Joshua Perry.
