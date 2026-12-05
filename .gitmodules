@@ -1,4 +1,4 @@
 [submodule "fez"]
 	path = fez
 	url = https://github.com/nuketownada/fez.git
-	branch = xr-glide
+	branch = play-glide

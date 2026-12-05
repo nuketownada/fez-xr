@@ -48,7 +48,7 @@ void theremin_draw(const Theremin *t, Scene *sc, const XrHand hands[2]) {
   /* the loop: a ring of small blocks, brighter the louder */
   Colour ring = scene_ink(COL_CYN, 0.4f + 0.6f * (t->playing ? t->level : 0));
   for (int i = 0; i < 24; i++) {
-    float a = i * 6.2831853f / 24;
+    float a = i * 2 * (float)FEZ_PI / 24;
     scene_box(sc, v3(t->loop.x + t->loop_radius * cosf(a), t->loop.y, t->loop.z + t->loop_radius * sinf(a)), v3(0.008f, 0.004f, 0.008f), ring);
   }
   /* the hands: a small block at each grip */

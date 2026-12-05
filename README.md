@@ -5,14 +5,15 @@ cut: the whole desktop FEZ on a panel floating in front of you, the controllers 
 theremin to play with your hands. The target is the Valve Index on Linux through SteamVR; anything with an OpenXR
 runtime should work.
 
-The synth and its screens are FEZ's own code, from the `fez/` submodule (a fork's branch carrying the `core/play.c`
-players, offered upstream as jonphilpott/fez#3). This repository adds only the OpenXR front end.
+The synth and its screens are FEZ's own code, from the `fez/` submodule. The players in `core/play.c` are upstream
+(jonphilpott/fez#3); the glide the theremin uses is offered as jonphilpott/fez#5, and until it is merged the submodule
+follows that branch on a fork. This repository adds only the OpenXR front end.
 
 ## Running it
 
 You need Nix (flakes), a Vulkan GPU, and an OpenXR runtime.
 
-    git clone --recursive <this repository>
+    git clone --recursive https://github.com/nuketownada/fez-xr.git && cd fez-xr
     nix develop
     make run            # start SteamVR first: it is the active OpenXR runtime once it has run
 
@@ -61,6 +62,5 @@ builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments 
 - Moving the panel; pointing at it to press its keys (the keyboard does it all for now).
 - The plugboard for the matrix, strikes timed by deceleration, the trombone.
 - A standalone headset build (Quest, Frame). The code is portable C and OpenXR; the packaging is the work.
-- Tested on the simulated headset only so far: the first run on a real Index is next.
 
 Co-authored by Ada and Joshua Perry.
