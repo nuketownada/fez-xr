@@ -34,3 +34,4 @@ should be Jon's FEZ without them.
 | Patch | What it adds | Wanted for | Sent to Jon |
 | --- | --- | --- | --- |
 | 0001-fez_remove_route | `fez_remove_route(s, i)`: take route i out of the modulation matrix | a spatial modulation matrix | not yet |
+| 0002-make-lib | `make lib` and `make install-lib`: libfez.a, the headers and fez.pc | building fez-xr against FEZ (the flake used to do it itself) | not yet |

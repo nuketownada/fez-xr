@@ -41,42 +41,25 @@
       fezPatches = pkgs: map (name: ./fez-patches + "/${name}") (builtins.sort builtins.lessThan
         (builtins.filter (pkgs.lib.hasSuffix ".patch") (builtins.attrNames (builtins.readDir ./fez-patches))));
 
-      # FEZ as a library: the core and the screens (everything in desk/ but the desktop's SDL2 shell, MIDI and OSC, the
-      # same set FEZ's own tests build), as libfez.a, with every header and a pkg-config file (`pkg-config fez`). The
-      # check runs FEZ's own test suite, with our patches applied (a patched FEZ calls itself 0.5.22+N, N patches).
-      # -ffp-contract=off as FEZ's Makefile has it: fused multiply-add would change the
-      # Lorenz attractor and the filters.
+      # FEZ as a library: libfez.a (the core and the screens, the same files FEZ's own tests build: no SDL, MIDI or OSC),
+      # every header and a pkg-config file (`pkg-config fez`), from FEZ's own `make lib` and `make install-lib`
+      # (fez-patches/0002-make-lib until Jon has it). The check runs FEZ's own test suite, with our patches applied (a
+      # patched FEZ calls itself 0.5.22+N, N patches). FEZ's Makefile compiles with -ffp-contract=off: fused multiply-add
+      # would change the Lorenz attractor and the filters.
       fez = pkgs: pkgs.stdenv.mkDerivation {
         pname = "fez";
         version = pkgs.lib.fileContents "${fez-src}/VERSION"
           + pkgs.lib.optionalString (fezPatches pkgs != [ ]) "+${toString (builtins.length (fezPatches pkgs))}";
         src = fez-src;
         patches = fezPatches pkgs;
-        buildPhase = ''
-          runHook preBuild
-          for f in core/*.c desk/*.c; do
-            case "$f" in desk/main.c|desk/midi.c|desk/osc.c) continue ;; esac
-            $CC -std=c99 -D_DEFAULT_SOURCE -O2 -g -Wall -ffp-contract=off -DFEZ_VERSION='"'"$version"'"' \
-              -Icore -Idesk -c "$f" -o "$(echo "$f" | tr / _).o"
-          done
-          $AR rcs libfez.a *.o
-          runHook postBuild
-        '';
+        buildFlags = [ "lib" ];
+        makeFlags = [ "VERSION=$(version)" ];   # the version FEZ builds in and fez.pc gives, with the +N
+        enableParallelBuilding = true;
         doCheck = true;
         checkPhase = "make test";
         installPhase = ''
           runHook preInstall
-          install -Dm644 libfez.a $out/lib/libfez.a
-          install -Dm644 -t $out/include/fez core/*.h desk/*.h
-          mkdir -p $out/lib/pkgconfig
-          cat > $out/lib/pkgconfig/fez.pc <<EOF
-          prefix=$out
-          Name: fez
-          Description: FEZ, the Forth-programmable synth: core and screens
-          Version: $version
-          Cflags: -I$out/include/fez
-          Libs: -L$out/lib -lfez -lm
-          EOF
+          make install-lib PREFIX=$out VERSION=$version
           runHook postInstall
         '';
       };
