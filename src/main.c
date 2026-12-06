@@ -26,6 +26,7 @@
 #include "theremin.h"
 #include "lorenz.h"
 #include "cellular.h"
+#include "scope_arc.h"
 
 #define PANEL_W 1024              /* the FEZ picture: the desktop's home size, the Raspberry Pi LCD's */
 #define PANEL_H 600
@@ -225,6 +226,8 @@ int main(int argc, char **argv) {
   lorenz_init(&lz);
   CellularView ca;
   cellular_init(&ca);
+  ScopeArc arc;
+  scope_arc_init(&arc);
   Scene sc;
   int scene_ready = 0;                                            /* the scene needs the eyes' format: made once the session runs */
 
@@ -290,6 +293,7 @@ int main(int argc, char **argv) {
     theremin_draw(&th, &sc, xr.hand);
     lorenz_draw(&lz, &sc, (double)now);
     cellular_draw(&ca, &sc, desk.dev.ca_hist, desk.dev.ca_n, (double)now);
+    scope_arc_draw(&arc, &sc, scope_ring, scope_head, out_peak);
 
     SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(xr.gpu);
     scene_upload(&sc, cb, pixels);

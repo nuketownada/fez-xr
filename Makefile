@@ -5,7 +5,7 @@
 #   make            build ./fez-xr
 #   make run        run it on the active OpenXR runtime (SteamVR with the Index: start SteamVR first)
 #   make sim        run it on Monado's simulated headset, with no headset and no screen; saves sim-left-eye.ppm
-#   make test       our tests (test/: the glide, the Lorenz view and the cellular drum); FEZ's own run when the flake builds it
+#   make test       our tests (test/: the glide, the theremin, the Lorenz view, the cellular drum and the scope arc); FEZ's own run when the flake builds it
 
 CC      ?= cc
 # -Wno-missing-field-initializers: OpenXR's own style is `XrFoo info = { XR_TYPE_FOO };`, the type set and the rest zero
@@ -37,17 +37,18 @@ sim: fez-xr
 	./tools/sim.sh ./fez-xr --shot sim-left-eye.ppm
 
 # ours, against a real FEZ synth (no headset or GPU needed)
-test: build/test_glide build/test_theremin build/test_lorenz build/test_cellular
+test: build/test_glide build/test_theremin build/test_lorenz build/test_cellular build/test_scope_arc
 	./build/test_glide
 	./build/test_theremin
 	./build/test_lorenz
 	./build/test_cellular
+	./build/test_scope_arc
 
 build/test_glide: test/test_glide.c src/glide.c src/glide.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc src/glide.c test/test_glide.c -o $@ $(FEZ_LIBS)
 
-# (theremin.c, lorenz.c and cellular.c draw through scene.c, which uses SDL's GPU API, so these link SDL; no test draws)
+# (theremin.c, lorenz.c, cellular.c and scope_arc.c draw through scene.c, which uses SDL's GPU API, so these link SDL; no test draws)
 build/test_theremin: test/test_theremin.c src/theremin.c src/theremin.h src/glide.c src/glide.h src/scene.c src/scene.h $(SHADERS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc -Ibuild $(XCFLAGS) src/theremin.c src/glide.c src/scene.c test/test_theremin.c -o $@ $(FEZ_LIBS) $(XLIBS)
@@ -59,6 +60,10 @@ build/test_lorenz: test/test_lorenz.c src/lorenz.c src/lorenz.h src/scene.c src/
 build/test_cellular: test/test_cellular.c src/cellular.c src/cellular.h src/scene.c src/scene.h $(SHADERS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc -Ibuild $(XCFLAGS) src/cellular.c src/scene.c test/test_cellular.c -o $@ $(FEZ_LIBS) $(XLIBS)
+
+build/test_scope_arc: test/test_scope_arc.c src/scope_arc.c src/scope_arc.h src/scene.c src/scene.h $(SHADERS)
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc -Ibuild $(XCFLAGS) src/scope_arc.c src/scene.c test/test_scope_arc.c -o $@ $(FEZ_LIBS) $(XLIBS)
 
 clean:
 	rm -rf fez-xr build sim-left-eye.ppm

@@ -66,6 +66,12 @@ does in the textbooks. A plate under the
 tiles shows RULE, TAP, the live cells and the pulser. The blank patch never steps the automaton (a block writing
 CASTEP does that; Rule 30 Rain is an example), but a quick grip on the drum steps it once.
 
+**The scope** is a half circle around you, 2.5 m away: from beside your left ear, up over the panel in front, to
+beside your right. It's tipped 30 degrees, so its ends are at eye height and its middle rises about 1.25 m, facing down
+at you. Along it runs what FEZ's SCOPE tab shows: 21 ms of the output from a rising zero crossing in the left channel
+(so a steady tone holds still), left in green above, right in cyan below, each with a zero line and lines at plus and
+minus one half, time running from your left to your right. A plate at the front gives the window and the peak.
+
 The theremin writes PITCH (with no new attack) and LPG while the right trigger is held, and sets LPG back to 0 when
 you let go, so a patch with LPG at 0 is silent between phrases. Ticks on the level line from the antenna toward your
 right hand mark every semitone (about 1.6 cm apart), taller and gold at each octave of STKROOT.
@@ -96,9 +102,10 @@ no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot af
     src/theremin.c  the theremin's geometry, into the glide
     src/lorenz.c    the Lorenz attractor in the room, and taking hold of it
     src/cellular.c  the cellular automaton's drum, its rule tiles, and turning it
+    src/scope_arc.c the output waveform on a half circle around you, as FEZ's SCOPE tab draws it
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
-    test/           the glide's, the theremin's, the Lorenz view's and the drum's tests (FEZ's own run when the flake builds it)
+    test/           the glide's, the theremin's, the Lorenz view's, the drum's and the scope arc's tests (FEZ's own run when the flake builds it)
     tools/sim.sh    Monado with no headset, for tests
 
 **Which FEZ**: `flake.lock` pins a commit of github.com/jonphilpott/fez. `nix flake update fez-src` moves it to Jon's
