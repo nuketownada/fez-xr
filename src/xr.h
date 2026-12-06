@@ -19,6 +19,15 @@
 #define XR_MAX_EYES 2
 enum { HAND_LEFT, HAND_RIGHT };
 
+/* A grip squeezed past XR_GRIP_ON takes hold of a thing, and lets go only below XR_GRIP_OFF: the gap between them stops a
+   grip held near one line from taking hold and letting go over and over. Everything you take hold of uses these. */
+#define XR_GRIP_ON  0.5f
+#define XR_GRIP_OFF 0.3f
+
+/* A pulse for one controller's haptics: how strong (0..1; 0 is none) and how long. The parts of the scene ask for them
+   (so the tests can see what they asked for), and main.c hands them to xr_buzz. */
+typedef struct { float amplitude; float ms; } XrBuzz;
+
 /* The controllers as the frame found them. A hand whose pose is not valid (out of view of the base stations, or no
    controller) keeps its last pose with valid 0. */
 typedef struct {
@@ -55,7 +64,7 @@ typedef struct Xr {
   XrInstance instance; XrSystemId system; XrSession session; XrSpace local;
   XrSwapchain swapchain[XR_MAX_EYES]; SDL_GPUTexture **images[XR_MAX_EYES]; uint32_t image_index[XR_MAX_EYES];
   XrActionSet actions;
-  XrAction a_pose, a_trigger, a_squeeze, a_stick, a_primary, a_secondary;
+  XrAction a_pose, a_trigger, a_squeeze, a_stick, a_primary, a_secondary, a_haptic;
   XrPath hand_path[2];
   XrSpace hand_space[2];
   XrFrameState frame;
@@ -67,6 +76,8 @@ int  xr_init(Xr *x);
 void xr_poll(Xr *x);
 int  xr_frame_begin(Xr *x);
 void xr_frame_end(Xr *x);
+/* Play a pulse on one hand's controller (HAND_LEFT or HAND_RIGHT). A pulse with amplitude 0 does nothing. */
+void xr_buzz(Xr *x, int hand, XrBuzz b);
 void xr_shutdown(Xr *x);
 
 #endif

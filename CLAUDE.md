@@ -81,3 +81,12 @@ decides something, note it with the date and who, as FEZ's CLAUDE.md does: "(Jos
 - The cellular drum: cell TAP faces you, TAP+1 is to its right (FEZ's page draws cell 0 at the left, and its rule calls
   cell i - 1 the left neighbour), so tile k shows rule bit 7 - k, Wolfram's numbering as printed.
 - Distances in the room are metres in OpenXR's local space, the origin where the head started, -Z ahead, +Y up.
+- A swidget (spatial widget) is a device as a thing in the room you take hold of: the Lorenz cube, the drum.
+- The patch rack (rack.c) is the matrix's only UI in the room, rather than wiring between swidgets, which would be a
+  rat's nest; fan-in through a MIX and fan-out through a MULT, one cable per jack, rather than stacking plugs; the
+  weight set by turning the plug; pulses in the hands (Josh, 6 Dec 2026). It keeps no routes of its own: every change
+  goes straight to FEZ, and when FEZ's list changes some other way the rack follows it (`follow_fez`). A MULT takes only
+  a source and a MIX goes only to a destination, so every route has exactly one weight, on one plug. Its modules and
+  jacks come from FEZ's tables (REG_GROUPS, SRC_TABLE, PARAM_TABLE); the faceplate is a picture drawn with FEZ's gfx.c,
+  and a jack's place in the room comes from its place on the picture (`face_point`). Fixed for now; a drawer of
+  modules next.

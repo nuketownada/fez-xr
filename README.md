@@ -1,8 +1,9 @@
 # FEZ in VR
 
 [FEZ](https://github.com/jonphilpott/fez), Jon Philpott's Forth-programmable synth, in a VR headset. This is the first
-cut: the whole desktop FEZ on a panel floating in front of you, the controllers as FEZ's sticks and buttons, and a
-theremin to play with your hands. The target is the Valve Index on Linux through SteamVR; anything with an OpenXR
+cut: the whole desktop FEZ on a panel floating in front of you, the controllers as FEZ's sticks and buttons, a
+theremin to play with your hands, some of FEZ's devices as things in the room you can take hold of (swidgets: spatial
+widgets), and the modulation matrix as patch cables on a rack. The target is the Valve Index on Linux through SteamVR; anything with an OpenXR
 runtime should work.
 
 The synth and its screens are FEZ's own code: Jon's repository as it is, nothing forked, built by `flake.nix` as a
@@ -43,6 +44,9 @@ key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the 
 | A grip on a rule tile | flip that bit of CARULE |
 | A grip on the drum, turned | the cell that comes round to face you is the watched one (CATAP) |
 | A quick grip on the drum, not turned | run one generation (CASTEP), as Space does on the CELLULAR page |
+| A grip on a free jack of the rack | a new cable out of it, its other end in your hand: let go at a free jack it can go into to plug it in, anywhere else to drop it |
+| A grip on a plug, wrist turned | the route's weight, like a knob: clockwise more, anticlockwise less (a quarter turn is half the range, with a detent at 0) |
+| A grip on a plug, pulled away | unplug it (the route goes) and carry it to another jack |
 
 **The Lorenz attractor** floats to your upper left: FEZ's Lorenz device drawn in three dimensions, the last dozen
 metres of its orbit as a trail fading up to cyan, the present as a gold point. It shows the registers the matrix reads
@@ -65,6 +69,27 @@ neighbour is on its left, the one the rule calls left, so the tiles read as Wolf
 does in the textbooks. A plate under the
 tiles shows RULE, TAP, the live cells and the pulser. The blank patch never steps the automaton (a block writing
 CASTEP does that; Rule 30 Rain is an example), but a quick grip on the drum steps it once.
+
+**The patch rack** is under the panel at about waist height, tilted toward you: FEZ's modulation matrix as patch
+cables. Each module is one of FEZ's register groups, named as FEZ names it, with a jack for each of its matrix sources
+(outputs, in cyan on a dark backing) and each of its parameters (inputs, in white): LORENZ, LFO ENVELOPE NOISE and POTS on
+the left, VOICE and MIXER on the right. In the middle are three of our own: a MULT (one source to up to four places) and
+two MIXes (up to four sources into one destination, each with its own weight). A jack takes one cable, as a real one
+does, so a second source into CUTOFF goes through a MIX.
+
+A cable from a source to a destination is a route in FEZ's matrix. Its weight sits on the plug where it goes in (into
+the destination, or into a MIX): take hold of the plug and turn your wrist, and a ring round it shows the weight,
+magenta for more and red for less, as on FEZ's MATRIX page. Each cable is lit by what it carries, green for more and red
+for less, as the page's NOW column. A new cable's weight is 0, as a new route on the MATRIX page is. The hands feel it:
+a small pulse when a hand comes to a jack it can take hold of, a tick every eighth of the weight's range, a firmer one
+at 0, one as a plug goes in or comes out, and a long strong one when the rack refuses a plug (the same source into one
+destination twice, which FEZ keeps as one route, or a seventeenth route).
+
+The rack keeps no routes of its own: what plays is FEZ's list, and the MATRIX page shows the same routes. Routes made
+some other way (a patch loaded, the word ROUTE, the MATRIX page) are given cables, through a free MULT or MIX when their
+jacks are taken; one the rack cannot show (TM's, say, which has no module yet) is counted as not shown on the plate over
+the rack's right end, beside the number of routes in use. The rack is fixed for now; a drawer of modules to choose from
+is the next step. Where its cables go is not saved: a loaded patch is laid out afresh.
 
 **The scope** is a half circle around you, 2.5 m away: from beside your left ear, up over the panel in front, to
 beside your right. It's tipped 20 degrees, so its ends are a little above eye height and its middle rises to about
@@ -91,21 +116,22 @@ sound card. Pretend hands hold still and play the theremin; after a second the l
 loop at half pull, it prints `PITCH 20598 LPG 18724`. `SIM_HANDS=0 ./tools/sim.sh ./fez-xr --shot x.ppm` runs it with
 no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot after S seconds instead, and
 `--look X,Y,Z` turns the eye to a point of the room first: `--seconds 15 --look -1,0.15,-0.7` shows the Lorenz cube,
-`--look 0.85,0,-0.5` the drum.
+`--look 0.85,0,-0.5` the drum, `--look 0,-0.62,-0.65` the patch rack.
 
 ## How it is put together
 
     src/xr.c        OpenXR: the session, the eyes' swapchains, the frame loop, the controllers (actions and bindings for
-                    Index, Touch and the plain profile)
+                    Index, Touch and the plain profile) and their haptics
     src/scene.c     drawing with SDL's GPU API: the FEZ picture on a panel, coloured boxes for the rest
     src/glide.c     any pitch and loudness from register writes, with a pull toward the STICKS scale
     src/theremin.c  the theremin's geometry, into the glide
     src/lorenz.c    the Lorenz attractor in the room, and taking hold of it
     src/cellular.c  the cellular automaton's drum, its rule tiles, and turning it
     src/scope_arc.c the output waveform on a half circle around you, as FEZ's SCOPE tab draws it
+    src/rack.c      the patch rack: FEZ's modulation matrix as cables, plugging and turning them, and the hands' pulses
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
-    test/           the glide's, the theremin's, the Lorenz view's, the drum's and the scope arc's tests (FEZ's own run when the flake builds it)
+    test/           the glide's, the theremin's, the Lorenz view's, the drum's, the scope arc's and the rack's tests (FEZ's own run when the flake builds it)
     tools/sim.sh    Monado with no headset, for tests
 
 **Which FEZ**: `flake.lock` pins a commit of github.com/jonphilpott/fez. `nix flake update fez-src` moves it to Jon's
@@ -121,7 +147,10 @@ builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments 
 
 - Seeing your hands' controllers properly: they are small blocks for now.
 - Moving the panel; pointing at it to press its keys (the keyboard does it all for now).
-- The plugboard for the matrix, strikes timed by deceleration, the trombone.
+- A drawer of modules for the rack, to choose what is on it; jacks for the sources with no module yet (CV, SLEW,
+  CELLULAR's CADENS, SEQUENCER, TURING, KEYBOARD); a readout of each destination's value.
+- Pulses in the hands for the Lorenz cube and the drum, as the rack has.
+- Strikes timed by deceleration, the trombone.
 - A standalone headset build (Quest, Frame). The code is portable C and OpenXR; the packaging is the work.
 
 Co-authored by Ada and Joshua Perry.

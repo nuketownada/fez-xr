@@ -11,7 +11,8 @@
    Usage:  fez-xr [patch.fez] [--seconds S] [--shot FILE.ppm]
      --seconds S     quit after S seconds of frames (for tests)
      --shot FILE     after the first second (or after --seconds), save the left eye's view as a PPM picture, then quit
-     --look X,Y,Z    ... with the eye turned to look at that point of the room (metres; the Lorenz cube is at -1,0.15,-0.7)
+     --look X,Y,Z    ... with the eye turned to look at that point of the room (metres; the Lorenz cube is at -1,0.15,-0.7,
+                     the patch rack at 0,-0.62,-0.65)
    FEZXR_FAKE_HANDS=1 holds two pretend controllers in place (the right one near the antenna, its trigger down, the
    left one over the loop), for testing the theremin with no controllers. */
 #include <SDL3/SDL.h>
@@ -27,6 +28,7 @@
 #include "lorenz.h"
 #include "cellular.h"
 #include "scope_arc.h"
+#include "rack.h"
 
 #define PANEL_W 1024              /* the FEZ picture: the desktop's home size, the Raspberry Pi LCD's */
 #define PANEL_H 600
@@ -228,6 +230,8 @@ int main(int argc, char **argv) {
   cellular_init(&ca);
   ScopeArc arc;
   scope_arc_init(&arc);
+  Rack rack;
+  rack_init(&rack);
   Scene sc;
   int scene_ready = 0;                                            /* the scene needs the eyes' format: made once the session runs */
 
@@ -281,6 +285,7 @@ int main(int argc, char **argv) {
     controllers(&xr, &th, (double)now);
     lorenz_update(&lz, &synth, xr.hand, (double)now);
     cellular_update(&ca, &synth, xr.hand, (double)now);
+    rack_update(&rack, &synth, xr.hand, (double)now);
     desk_tick(&desk, (double)(now - last));
     SDL_UnlockMutex(lock);
     last = now;
@@ -294,6 +299,7 @@ int main(int argc, char **argv) {
     lorenz_draw(&lz, &sc, (double)now);
     cellular_draw(&ca, &sc, desk.dev.ca_hist, desk.dev.ca_n, (double)now);
     scope_arc_draw(&arc, &sc, scope_ring, scope_head, out_peak);
+    rack_draw(&rack, &sc);
 
     SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(xr.gpu);
     scene_upload(&sc, cb, pixels);
@@ -309,7 +315,8 @@ int main(int argc, char **argv) {
       }
     }
     SDL_SubmitGPUCommandBuffer(cb);
-    xr_frame_end(&xr);                                              /* after the submit: the runtime takes the pictures as they are */
+    xr_frame_end(&xr);
+    for (int h = 0; h < 2; h++) xr_buzz(&xr, h, rack.buzz[h]);     /* the pulses the rack asked for this frame */                                              /* after the submit: the runtime takes the pictures as they are */
 
     double secs = (now - start) / 1000.0;
     if (shot && draw && secs >= (seconds > 0 ? seconds : 1.0)) {   /* with --seconds too, the shot is taken then */

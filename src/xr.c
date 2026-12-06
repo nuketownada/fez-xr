@@ -13,7 +13,7 @@
   X(xrLocateViews) X(xrAcquireSwapchainImage) X(xrWaitSwapchainImage) X(xrReleaseSwapchainImage) X(xrStringToPath) \
   X(xrCreateActionSet) X(xrCreateAction) X(xrSuggestInteractionProfileBindings) X(xrAttachSessionActionSets) \
   X(xrCreateActionSpace) X(xrSyncActions) X(xrGetActionStateFloat) X(xrGetActionStateVector2f) \
-  X(xrGetActionStateBoolean) X(xrLocateSpace) X(xrResultToString)
+  X(xrGetActionStateBoolean) X(xrLocateSpace) X(xrResultToString) X(xrApplyHapticFeedback)
 #define X(fn) static PFN_##fn p_##fn;
 XR_FUNCTIONS
 #undef X
@@ -83,6 +83,7 @@ static int make_actions(Xr *x) {
   x->a_stick     = make_action(x, "stick", "Thumbstick", XR_ACTION_TYPE_VECTOR2F_INPUT);
   x->a_primary   = make_action(x, "primary", "Lower face button", XR_ACTION_TYPE_BOOLEAN_INPUT);
   x->a_secondary = make_action(x, "secondary", "Upper face button", XR_ACTION_TYPE_BOOLEAN_INPUT);
+  x->a_haptic    = make_action(x, "haptic", "Haptics", XR_ACTION_TYPE_VIBRATION_OUTPUT);   /* an output: we play pulses on it */
 
   /* the Valve Index ("knuckles") controllers: the first target */
   const Bind index[] = {
@@ -91,7 +92,8 @@ static int make_actions(Xr *x) {
     { &x->a_squeeze, "/user/hand/left/input/squeeze/force" },   { &x->a_squeeze, "/user/hand/right/input/squeeze/force" },
     { &x->a_stick, "/user/hand/left/input/thumbstick" },        { &x->a_stick, "/user/hand/right/input/thumbstick" },
     { &x->a_primary, "/user/hand/left/input/a/click" },         { &x->a_primary, "/user/hand/right/input/a/click" },
-    { &x->a_secondary, "/user/hand/left/input/b/click" },       { &x->a_secondary, "/user/hand/right/input/b/click" } };
+    { &x->a_secondary, "/user/hand/left/input/b/click" },       { &x->a_secondary, "/user/hand/right/input/b/click" },
+    { &x->a_haptic, "/user/hand/left/output/haptic" },          { &x->a_haptic, "/user/hand/right/output/haptic" } };
   suggest(x, "/interaction_profiles/valve/index_controller", index, (int)SDL_arraysize(index));
   /* Oculus Touch (Quest and Rift): the same, but the left hand's face buttons are X and Y */
   const Bind touch[] = {
@@ -100,13 +102,15 @@ static int make_actions(Xr *x) {
     { &x->a_squeeze, "/user/hand/left/input/squeeze/value" },   { &x->a_squeeze, "/user/hand/right/input/squeeze/value" },
     { &x->a_stick, "/user/hand/left/input/thumbstick" },        { &x->a_stick, "/user/hand/right/input/thumbstick" },
     { &x->a_primary, "/user/hand/left/input/x/click" },         { &x->a_primary, "/user/hand/right/input/a/click" },
-    { &x->a_secondary, "/user/hand/left/input/y/click" },       { &x->a_secondary, "/user/hand/right/input/b/click" } };
+    { &x->a_secondary, "/user/hand/left/input/y/click" },       { &x->a_secondary, "/user/hand/right/input/b/click" },
+    { &x->a_haptic, "/user/hand/left/output/haptic" },          { &x->a_haptic, "/user/hand/right/output/haptic" } };
   suggest(x, "/interaction_profiles/oculus/touch_controller", touch, (int)SDL_arraysize(touch));
   /* the plain profile every runtime has (and Monado's simulated controllers): a pose, a select button as the trigger */
   const Bind simple[] = {
     { &x->a_pose, "/user/hand/left/input/grip/pose" },          { &x->a_pose, "/user/hand/right/input/grip/pose" },
     { &x->a_trigger, "/user/hand/left/input/select/click" },    { &x->a_trigger, "/user/hand/right/input/select/click" },
-    { &x->a_primary, "/user/hand/left/input/menu/click" },      { &x->a_primary, "/user/hand/right/input/menu/click" } };
+    { &x->a_primary, "/user/hand/left/input/menu/click" },      { &x->a_primary, "/user/hand/right/input/menu/click" },
+    { &x->a_haptic, "/user/hand/left/output/haptic" },          { &x->a_haptic, "/user/hand/right/output/haptic" } };
   suggest(x, "/interaction_profiles/khr/simple_controller", simple, (int)SDL_arraysize(simple));
 
   XrSessionActionSetsAttachInfo ai = { XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO };
@@ -173,6 +177,20 @@ static void read_hands(Xr *x) {
       hand->vel = hand->vel_valid ? v3(vel.linearVelocity.x, vel.linearVelocity.y, vel.linearVelocity.z) : v3(0, 0, 0);
     }
   }
+}
+
+/* A pulse on one controller. OpenXR plays it once, starting now; a new pulse on the same hand replaces one still playing.
+   The frequency is left to the runtime (the Index's actuators and Touch's motors each have their own). */
+void xr_buzz(Xr *x, int h, XrBuzz b) {
+  if (!x->session || b.amplitude <= 0) return;
+  XrHapticActionInfo hi = { XR_TYPE_HAPTIC_ACTION_INFO };
+  hi.action = x->a_haptic;
+  hi.subactionPath = x->hand_path[h];
+  XrHapticVibration v = { XR_TYPE_HAPTIC_VIBRATION };
+  v.amplitude = b.amplitude;
+  v.duration = (XrDuration)(b.ms * 1e6);                          /* nanoseconds */
+  v.frequency = XR_FREQUENCY_UNSPECIFIED;
+  p_xrApplyHapticFeedback(x->session, &hi, (const XrHapticBaseHeader *)&v);
 }
 
 /* ---------------------------------------------------------------- the eyes' pictures */

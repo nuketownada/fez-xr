@@ -8,8 +8,6 @@
 
 #define CELLS       16
 #define STEP_ANGLE  (2 * (float)FEZ_PI / CELLS)   /* one cell round the drum */
-#define GRAB_ON     0.5f      /* a grip squeezed past this takes hold, and lets go only below GRAB_OFF (as the Lorenz cube) */
-#define GRAB_OFF    0.3f
 #define CELL_REACH  0.035f    /* a hand this near the middle of a present cell's face is at that cell */
 #define TILE_W      0.036f    /* a rule tile's size, and the gap to the next */
 #define TILE_H      0.05f
@@ -115,7 +113,7 @@ void cellular_update(CellularView *c, FezSynth *s, const XrHand hands[2], double
   for (int h = 0; h < 2; h++) {
     const XrHand *hand = &hands[h];
     int was = c->squeezing[h];
-    c->squeezing[h] = hand->valid && (was ? hand->squeeze > GRAB_OFF : hand->squeeze > GRAB_ON);
+    c->squeezing[h] = hand->valid && (was ? hand->squeeze > XR_GRIP_OFF : hand->squeeze > XR_GRIP_ON);
     c->at[h] = hand->valid ? what_is_at(c, hand->pos, &c->at_index[h]) : CA_AT_NOTHING;
     if (c->squeezing[h] && !was) {
       if (c->at[h] == CA_AT_TILE)

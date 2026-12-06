@@ -59,22 +59,26 @@ int scene_init(Scene *s, SDL_GPUDevice *gpu, SDL_GPUTextureFormat colour_format,
   s->panel = texture(gpu, panel_w, panel_h);
   s->white = texture(gpu, 1, 1);
   for (int i = 0; i < SCENE_LABELS; i++) s->label_tex[i] = texture(gpu, SCENE_LABEL_W, SCENE_LABEL_H);
+  s->face_tex = texture(gpu, SCENE_FACE_W, SCENE_FACE_H);
   SDL_GPUSamplerCreateInfo si = { 0 };
   si.min_filter = SDL_GPU_FILTER_LINEAR; si.mag_filter = SDL_GPU_FILTER_LINEAR;
   si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   s->sampler = SDL_CreateGPUSampler(gpu, &si);
 
-  /* 3) the buffers: one for the triangles (the list, then the plates' 6 each), and upload buffers (staging memory the CPU
-        writes and the GPU copies from) */
-  SDL_GPUBufferCreateInfo bi = { SDL_GPU_BUFFERUSAGE_VERTEX, sizeof s->verts + sizeof s->label_verts, 0 };
+  /* 3) the buffers: one for the triangles (the list, then the plates' 6 each, then the faceplate's 6), and upload buffers
+        (staging memory the CPU writes and the GPU copies from) */
+  Uint32 all_verts = sizeof s->verts + sizeof s->label_verts + sizeof s->face_verts;
+  SDL_GPUBufferCreateInfo bi = { SDL_GPU_BUFFERUSAGE_VERTEX, all_verts, 0 };
   s->verts_gpu = SDL_CreateGPUBuffer(gpu, &bi);
-  SDL_GPUTransferBufferCreateInfo ti = { SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, sizeof s->verts + sizeof s->label_verts, 0 };
+  SDL_GPUTransferBufferCreateInfo ti = { SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, all_verts, 0 };
   s->vert_up = SDL_CreateGPUTransferBuffer(gpu, &ti);
   ti.size = (Uint32)(panel_w * panel_h * 4);
   s->panel_up = SDL_CreateGPUTransferBuffer(gpu, &ti);
   ti.size = sizeof s->label;
   s->label_up = SDL_CreateGPUTransferBuffer(gpu, &ti);
-  int ok = s->panel && s->white && s->sampler && s->verts_gpu && s->vert_up && s->panel_up && s->label_up;
+  ti.size = SCENE_FACE_W * SCENE_FACE_H * 4;
+  s->face_up = SDL_CreateGPUTransferBuffer(gpu, &ti);
+  int ok = s->panel && s->white && s->sampler && s->verts_gpu && s->vert_up && s->panel_up && s->label_up && s->face_tex && s->face_up;
   for (int i = 0; i < SCENE_LABELS; i++) ok = ok && s->label_tex[i];
   if (!ok) {
     SDL_Log("scene: %s", SDL_GetError());
@@ -101,6 +105,7 @@ void scene_free(Scene *s) {
   SDL_ReleaseGPUGraphicsPipeline(s->gpu, s->pipe);
   SDL_ReleaseGPUSampler(s->gpu, s->sampler);
   SDL_ReleaseGPUTexture(s->gpu, s->panel); SDL_ReleaseGPUTexture(s->gpu, s->white); for (int i = 0; i < SCENE_LABELS; i++) SDL_ReleaseGPUTexture(s->gpu, s->label_tex[i]);
+  SDL_ReleaseGPUTexture(s->gpu, s->face_tex); SDL_ReleaseGPUTransferBuffer(s->gpu, s->face_up);
   SDL_ReleaseGPUTransferBuffer(s->gpu, s->panel_up); SDL_ReleaseGPUTransferBuffer(s->gpu, s->label_up);
   SDL_ReleaseGPUTransferBuffer(s->gpu, s->vert_up);
   SDL_ReleaseGPUBuffer(s->gpu, s->verts_gpu);
@@ -109,7 +114,7 @@ void scene_free(Scene *s) {
 
 /* ---------------------------------------------------------------- building the frame's triangles */
 
-void scene_begin(Scene *s) { s->nverts = 0; s->panel_on = 0; s->nlabels = 0; }
+void scene_begin(Scene *s) { s->nverts = 0; s->panel_on = 0; s->nlabels = 0; s->face = NULL; }   /* (face_changed stays until sent) */
 
 static void vert(Scene *s, V3 p, float u, float v, Colour c) {
   if (s->nverts >= SCENE_MAX_VERTS) return;                     /* a full list draws what it has */
@@ -147,6 +152,20 @@ uint32_t *scene_label(Scene *s, V3 centre, V3 across, float width) {
     o->x = P[i].x; o->y = P[i].y; o->z = P[i].z; o->u = U[i]; o->v = V[i]; o->r = o->g = o->b = o->a = 1;
   }
   return s->label[n];
+}
+
+void scene_face(Scene *s, const uint32_t *pixels, int changed, V3 c, V3 right, V3 up) {
+  if (pixels != s->face_sent) changed = 1;                       /* never sent (the first frame): they must be */
+  s->face = pixels;
+  s->face_changed |= changed;
+  V3 tl = v3_add(v3_sub(c, right), up), tr = v3_add(v3_add(c, right), up);
+  V3 bl = v3_sub(v3_sub(c, right), up), br = v3_sub(v3_add(c, right), up);
+  const V3 P[6] = { tl, tr, bl, tr, br, bl };
+  const float U[6] = { 0, 1, 0, 1, 1, 0 }, V[6] = { 0, 0, 1, 0, 1, 1 };
+  for (int i = 0; i < 6; i++) {
+    SceneVertex *o = &s->face_verts[i];
+    o->x = P[i].x; o->y = P[i].y; o->z = P[i].z; o->u = U[i]; o->v = V[i]; o->r = o->g = o->b = o->a = 1;
+  }
 }
 
 void scene_quad(Scene *s, V3 c, V3 right, V3 up, Colour col) {
@@ -199,11 +218,21 @@ void scene_upload(Scene *s, SDL_GPUCommandBuffer *cb, const uint32_t *pixels) {
   memcpy(p, pixels, panel_bytes);
   SDL_UnmapGPUTransferBuffer(s->gpu, s->panel_up);
   size_t label_bytes = (size_t)s->nlabels * sizeof s->label_verts[0];
-  if (vert_bytes + label_bytes) {                                  /* the list, then the label's six */
+  size_t face_bytes = s->face ? sizeof s->face_verts : 0;
+  if (vert_bytes + label_bytes + face_bytes) {                     /* the list, then the labels' six each, then the faceplate's */
     p = SDL_MapGPUTransferBuffer(s->gpu, s->vert_up, true);
     memcpy(p, s->verts, vert_bytes);
     memcpy((char *)p + vert_bytes, s->label_verts, label_bytes);
+    memcpy((char *)p + vert_bytes + label_bytes, s->face_verts, face_bytes);
     SDL_UnmapGPUTransferBuffer(s->gpu, s->vert_up);
+  }
+  int send_face = s->face && s->face_changed;
+  if (send_face) {
+    p = SDL_MapGPUTransferBuffer(s->gpu, s->face_up, true);
+    memcpy(p, s->face, SCENE_FACE_W * SCENE_FACE_H * 4);
+    SDL_UnmapGPUTransferBuffer(s->gpu, s->face_up);
+    s->face_sent = s->face;
+    s->face_changed = 0;
   }
   if (s->nlabels) {
     p = SDL_MapGPUTransferBuffer(s->gpu, s->label_up, true);
@@ -221,9 +250,15 @@ void scene_upload(Scene *s, SDL_GPUCommandBuffer *cb, const uint32_t *pixels) {
     ldst.texture = s->label_tex[i]; ldst.w = SCENE_LABEL_W; ldst.h = SCENE_LABEL_H; ldst.d = 1;
     SDL_UploadToGPUTexture(cp, &lsrc, &ldst, true);
   }
-  if (vert_bytes + label_bytes) {
+  if (send_face) {
+    SDL_GPUTextureTransferInfo fsrc = { s->face_up, 0, SCENE_FACE_W, SCENE_FACE_H };
+    SDL_GPUTextureRegion fdst = { 0 };
+    fdst.texture = s->face_tex; fdst.w = SCENE_FACE_W; fdst.h = SCENE_FACE_H; fdst.d = 1;
+    SDL_UploadToGPUTexture(cp, &fsrc, &fdst, false);              /* (not cycled: an unchanged face keeps its old pixels) */
+  }
+  if (vert_bytes + label_bytes + face_bytes) {
     SDL_GPUTransferBufferLocation vsrc = { s->vert_up, 0 };
-    SDL_GPUBufferRegion vdst = { s->verts_gpu, 0, (Uint32)(vert_bytes + label_bytes) };
+    SDL_GPUBufferRegion vdst = { s->verts_gpu, 0, (Uint32)(vert_bytes + label_bytes + face_bytes) };
     SDL_UploadToGPUBuffer(cp, &vsrc, &vdst, true);
   }
   SDL_EndGPUCopyPass(cp);
@@ -237,7 +272,7 @@ void scene_draw(Scene *s, SDL_GPUCommandBuffer *cb, SDL_GPUTexture *target, SDL_
   dt.texture = depth; dt.clear_depth = 1; dt.load_op = SDL_GPU_LOADOP_CLEAR; dt.store_op = SDL_GPU_STOREOP_DONT_CARE;
   dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE; dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE; dt.cycle = true;
   SDL_GPURenderPass *rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
-  if (s->nverts > 0 || s->nlabels) {
+  if (s->nverts > 0 || s->nlabels || s->face) {
     SDL_BindGPUGraphicsPipeline(rp, s->pipe);
     SDL_GPUViewport vp = { 0, 0, (float)w, (float)h, 0, 1 };
     SDL_SetGPUViewport(rp, &vp);
@@ -261,6 +296,11 @@ void scene_draw(Scene *s, SDL_GPUCommandBuffer *cb, SDL_GPUTexture *target, SDL_
       SDL_GPUTextureSamplerBinding tb = { s->label_tex[i], s->sampler };
       SDL_BindGPUFragmentSamplers(rp, 0, &tb, 1);
       SDL_DrawGPUPrimitives(rp, 6, 1, (Uint32)(s->nverts + 6 * i), 0);
+    }
+    if (s->face) {                                                 /* the faceplate's six, after the plates */
+      SDL_GPUTextureSamplerBinding tb = { s->face_tex, s->sampler };
+      SDL_BindGPUFragmentSamplers(rp, 0, &tb, 1);
+      SDL_DrawGPUPrimitives(rp, 6, 1, (Uint32)(s->nverts + 6 * s->nlabels), 0);
     }
   }
   SDL_EndGPURenderPass(rp);

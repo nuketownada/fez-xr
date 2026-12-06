@@ -9,8 +9,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define GRAB_ON     0.5f     /* a grip squeezed past this takes hold ... */
-#define GRAB_OFF    0.3f     /* ... and lets go only below this, so a grip held near the line does not flicker */
 #define GRAB_MARGIN 0.05f    /* the hand may be this far outside the cube and still take hold */
 #define RATE_SPAN   0.5f     /* moving the hand this far up takes LZRATE across its whole range */
 #define RHO_SPAN    0.6f     /* and this far right, LZRHO (so about a centimetre a unit of rho) */
@@ -109,7 +107,7 @@ void lorenz_update(LorenzView *l, FezSynth *s, const XrHand hands[2], double now
   for (int h = 0; h < 2; h++) {
     const XrHand *hand = &hands[h];
     int was = l->squeezing[h];
-    l->squeezing[h] = hand->valid && (was ? hand->squeeze > GRAB_OFF : hand->squeeze > GRAB_ON);
+    l->squeezing[h] = hand->valid && (was ? hand->squeeze > XR_GRIP_OFF : hand->squeeze > XR_GRIP_ON);
     l->hover[h] = hand->valid && inside(l, hand->pos);
     if (l->squeezing[h] && !was && l->hover[h] && l->grab < 0) {
       l->grab = h;
