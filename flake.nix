@@ -36,14 +36,22 @@
         doCheck = false;   # SDL's own test suite: slow, and it tests SDL, not us
       }));
 
+      # Our patches to FEZ (fez-patches/README.md): every *.patch there, in name order. Changes on their way to Jon as pull
+      # requests, kept here while an experiment needs them; the list is empty when there are none.
+      fezPatches = pkgs: map (name: ./fez-patches + "/${name}") (builtins.sort builtins.lessThan
+        (builtins.filter (pkgs.lib.hasSuffix ".patch") (builtins.attrNames (builtins.readDir ./fez-patches))));
+
       # FEZ as a library: the core and the screens (everything in desk/ but the desktop's SDL2 shell, MIDI and OSC, the
       # same set FEZ's own tests build), as libfez.a, with every header and a pkg-config file (`pkg-config fez`). The
-      # check runs FEZ's own test suite. -ffp-contract=off as FEZ's Makefile has it: fused multiply-add would change the
+      # check runs FEZ's own test suite, with our patches applied (a patched FEZ calls itself 0.5.22+N, N patches).
+      # -ffp-contract=off as FEZ's Makefile has it: fused multiply-add would change the
       # Lorenz attractor and the filters.
       fez = pkgs: pkgs.stdenv.mkDerivation {
         pname = "fez";
-        version = pkgs.lib.fileContents "${fez-src}/VERSION";
+        version = pkgs.lib.fileContents "${fez-src}/VERSION"
+          + pkgs.lib.optionalString (fezPatches pkgs != [ ]) "+${toString (builtins.length (fezPatches pkgs))}";
         src = fez-src;
+        patches = fezPatches pkgs;
         buildPhase = ''
           runHook preBuild
           for f in core/*.c desk/*.c; do

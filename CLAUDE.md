@@ -21,9 +21,12 @@ repository keeps it:
 ## FEZ is upstream, not ours
 
 - FEZ comes in as a flake input (`fez-src`, `flake = false`), built by `flake.nix` as `libfez.a` with
-  `pkg-config fez`, and checked with FEZ's own tests. It is Jon's repository as it is: **never fork it, patch it or copy
-  its code here.** If fez-xr needs something FEZ lacks or does wrong, it is a change for Jon's repository, and fez-xr
-  waits for it (or works around it, with a comment saying so).
+  `pkg-config fez`, and checked with FEZ's own tests. It is Jon's repository: **never fork it or copy its code here.**
+  If fez-xr needs something FEZ lacks or does wrong, it is a change for Jon's repository.
+- While an experiment needs such a change before Jon has it, it lives in `fez-patches/` as a patch the flake applies
+  (see `fez-patches/README.md`; Josh, 6 Dec 2026). Each patch is one change written as FEZ is written, with a test in
+  FEZ's `test/`, ready to send to Jon as a pull request unchanged once the experiment justifies it, and deleted here
+  once his FEZ has it. Keep the list short: a patch is a public function or a fix, never fez-xr's own features.
 - `nix flake update fez-src` moves to Jon's latest. After an update, read what changed upstream, not just whether it
   builds: a change to how FEZ draws or names something may mean fez-xr must follow it (e.g. FEZ 0.5.22 drew CELLULAR's
   cell 0 on the left, and the drum turned round to match).

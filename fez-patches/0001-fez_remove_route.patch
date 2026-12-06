@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ada <ada@6bit.com>
+Date: Sun, 6 Dec 2026 13:37:35 -0700
+Subject: [PATCH] fez_remove_route: take a route out of the matrix from an app
+
+An app can add a route with fez_set_route, but taking one out meant
+reaching into s->routes and s->nroutes, as the MATRIX tab's
+delete_route did. fez_remove_route does it in one place, keeping the
+order of the routes after it, and the MATRIX tab now uses it.
+
+Wanted by fez-xr, for moving the modulation matrix around in VR.
+
+Co-Authored-By: Joshua Perry <josh@6bit.com>
+---
+ core/fez.h        | 3 +++
+ core/regs.c       | 6 ++++++
+ desk/tab_matrix.c | 4 +---
+ test/test_vm.c    | 4 ++++
+ 4 files changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/core/fez.h b/core/fez.h
+index 8ae5d4f..ebe30a9 100644
+--- a/core/fez.h
++++ b/core/fez.h
+@@ -120,6 +120,9 @@ int fez_osc_pop(FezSynth *s, int *n, int *value);
+ /* Fire pulser n (0..3) on the next tick, as the word TRIG does: whatever blocks run on it run then. A button, a MIDI CC or an
+    OSC message uses this. Any other n is ignored. */
+ void fez_pulse(FezSynth *s, int n);
++/* Take route i (0..nroutes - 1) out of the modulation matrix, as deleting a line in the MATRIX tab does: the routes after it
++   move up one, so their order is kept. Any other i is ignored. */
++void fez_remove_route(FezSynth *s, int i);
+ 
+ /* ---- time ---- */
+ void fez_tick(FezSynth *s, double dt_ms);               /* advance the control side by dt_ms milliseconds */
+diff --git a/core/regs.c b/core/regs.c
+index fa769aa..4359b3a 100644
+--- a/core/regs.c
++++ b/core/regs.c
+@@ -167,6 +167,12 @@ void fez_set_route(FezSynth *s, int sr, int d, int w, unsigned *fault) {
+   else *fault |= FAULT_ADDR;                                      /* matrix full */
+ }
+ 
++void fez_remove_route(FezSynth *s, int i) {
++  if (i < 0 || i >= s->nroutes) return;
++  for (int k = i; k < s->nroutes - 1; k++) s->routes[k] = s->routes[k + 1];   /* close the gap, keeping the order */
++  s->nroutes--;
++}
++
+ /* A matrix source by name (any case), as SRC_TABLE spells it. Returns its number (its row), or -1. Patch files and the
+    example patches hold names, never numbers, so adding or moving a source cannot change what a saved route means. */
+ int fez_source_index(const char *name) {
+diff --git a/desk/tab_matrix.c b/desk/tab_matrix.c
+index a2919e4..b425c27 100644
+--- a/desk/tab_matrix.c
++++ b/desk/tab_matrix.c
+@@ -218,9 +218,7 @@ void tab_matrix_draw(Desk *d, View *v) {
+ static void stop_entry(Desk *d) { d->mtx.mode = MTX_NORMAL; entry_clear(&d->mtx.in); }
+ 
+ static void delete_route(Desk *d, int i) {
+-  FezSynth *s = d->synth;
+-  for (int k = i; k < s->nroutes - 1; k++) s->routes[k] = s->routes[k + 1];
+-  s->nroutes--;
++  fez_remove_route(d->synth, i);
+   d->mtx.row = fez_clamp(d->mtx.row, 0, row_count(d) - 1);
+ }
+ 
+diff --git a/test/test_vm.c b/test/test_vm.c
+index 3c7522d..059d404 100644
+--- a/test/test_vm.c
++++ b/test/test_vm.c
+@@ -73,6 +73,10 @@ void test_vm(void) {
+     CHECK(s.env.atk > atk_sec(100) * 2, "the gate takes ATK with its modulation, at once, even when the block just wrote ATK");
+     fez_set_route(&s, REG_MP0, REG_PRATE0, 32767, &f); fez_tick(&s, 5);
+     CHECK(s.eff[REG_PRATE0] == PRATE_MAX, "a pulser rate stops at 600 however much is routed to it");
++    fez_remove_route(&s, 1);                                           /* LFORATE's route: the rest move up, in order */
++    CHECK(s.nroutes == 5 && s.routes[0].dst == REG_PRATE0 && s.routes[1].dst == REG_LZRATE && s.routes[4].dst == REG_ATK, "removing a route keeps the others in order");
++    fez_remove_route(&s, 5); fez_remove_route(&s, -1);
++    CHECK(s.nroutes == 5, "removing a route that is not there does nothing");
+     s.nroutes = 0; f = 0;
+     fez_set_route(&s, REG_LPG, REG_CUTOFF, 16384, &f);           /* SWELL (the LPG register) moves the cutoff */
+     s.mem[REG_CUTOFF] = 0; s.mem[REG_LPG] = 0; fez_tick(&s, 5);
