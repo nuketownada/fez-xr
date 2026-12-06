@@ -147,7 +147,7 @@ builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments 
 
 ## Not yet
 
-- Seeing your hands' controllers properly: they are small blocks for now.
+- Seeing your hands' controllers properly: they are small see-through blocks for now.
 - Moving the panel; pointing at it to press its keys (the keyboard does it all for now).
 - A drawer of modules for the rack, to choose what is on it; jacks for the sources with no module yet (CV, SLEW,
   CELLULAR's CADENS, SEQUENCER, TURING, KEYBOARD); a readout of each destination's value.

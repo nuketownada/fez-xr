@@ -7,6 +7,9 @@
    one large picture that rarely changes, the patch rack's faceplate (scene_face): it goes to the GPU only when its owner
    says it changed, as it is too big to send every frame for nothing.
 
+   Anything coloured with alpha under 1 (Colour.a) is see-through: it goes in a list of its own, drawn after everything
+   else, blended over what is behind it, and without hiding what is drawn after it (it does not write depth).
+
    Per frame:  scene_begin, scene_panel, scene_box ...  then scene_upload (in a command buffer, before any eye), then
    scene_draw once per eye. */
 #ifndef FEZXR_SCENE_H
@@ -18,6 +21,7 @@
 
 #define SCENE_MAX_VERTS 100000  /* the Lorenz trail up to 36000 (3000 segments, 12 each), the patch rack up to about
                                    25000, the scope arc about 9900, the drum about 3500, the theremin about 2500 */
+#define SCENE_MAX_GLASS 2048    /* see-through triangles' vertices: the hands, 72 */
 #define SCENE_LABEL_W   320     /* a label plate's picture, pixels */
 #define SCENE_LABEL_H   64
 #define SCENE_LABELS    4       /* plates a frame */
@@ -25,11 +29,12 @@
 #define SCENE_FACE_H    576
 
 typedef struct { float x, y, z, u, v, r, g, b, a; } SceneVertex;
-typedef struct { float r, g, b, a; } Colour;   /* linear light, 0..1 (scene_ink converts a FEZ palette colour) */
+typedef struct { float r, g, b, a; } Colour;   /* linear light, 0..1 (scene_ink converts a FEZ palette colour); a under 1
+                                                  is see-through: 0.4 lets 60 percent of what is behind show */
 
 typedef struct {
   SDL_GPUDevice *gpu;
-  SDL_GPUGraphicsPipeline *pipe;
+  SDL_GPUGraphicsPipeline *pipe, *glass_pipe;   /* solid, and see-through (blended, no depth written) */
   SDL_GPUSampler *sampler;
   SDL_GPUTexture *panel, *white, *label_tex[SCENE_LABELS], *face_tex;
   SDL_GPUTransferBuffer *panel_up, *label_up, *vert_up, *face_up;
@@ -37,6 +42,8 @@ typedef struct {
   int panel_w, panel_h;
   SceneVertex verts[SCENE_MAX_VERTS];
   int nverts;              /* this frame's triangles: the first 6 (if panel_on) are the panel, the rest are boxes */
+  SceneVertex glass[SCENE_MAX_GLASS];
+  int nglass;              /* this frame's see-through triangles, drawn last */
   int panel_on;
   uint32_t label[SCENE_LABELS][SCENE_LABEL_W * SCENE_LABEL_H];   /* the plates' pictures, 0xAARRGGBB like the panel's */
   SceneVertex label_verts[SCENE_LABELS][6];

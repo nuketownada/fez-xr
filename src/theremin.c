@@ -86,11 +86,12 @@ void theremin_draw(const Theremin *t, Scene *sc, const XrHand hands[2]) {
     float a = i * 2 * (float)FEZ_PI / 24;
     scene_box(sc, v3(t->loop.x + t->loop_radius * cosf(a), t->loop.y, t->loop.z + t->loop_radius * sinf(a)), v3(0.008f, 0.004f, 0.008f), ring);
   }
-  /* the hands: a small block at each grip */
+  /* the hands: a small see-through block at each grip, 28 mm across, so it never hides a jack or a cell it is at */
   for (int h = 0; h < 2; h++) {
     if (!hands[h].valid) continue;
     Colour c = h == HAND_RIGHT && t->playing ? scene_ink(COL_GRN, 1) : scene_ink(COL_DIM, 0.6f);
-    scene_box(sc, hands[h].pos, v3(0.02f, 0.02f, 0.02f), c);
+    c.a = 0.4f;
+    scene_box(sc, hands[h].pos, v3(0.014f, 0.014f, 0.014f), c);
   }
   /* 2) the notes: on the level line from the antenna out toward the right hand, at the hand's height, a tick at every
         semitone of the range, taller at each octave of STKROOT. Dim until the trigger is pulled; then the line from
