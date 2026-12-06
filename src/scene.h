@@ -14,7 +14,7 @@
 #include <stdint.h>
 #include "vmath.h"
 
-#define SCENE_MAX_VERTS 72000   /* the Lorenz trail up to 36000 (3000 segments, 12 each), the scope arc about 14600, the
+#define SCENE_MAX_VERTS 72000   /* the Lorenz trail up to 36000 (3000 segments, 12 each), the scope arc about 9900, the
                                    drum about 3500, the theremin about 2500 */
 #define SCENE_LABEL_W   320     /* a label plate's picture, pixels */
 #define SCENE_LABEL_H   64

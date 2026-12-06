@@ -37,18 +37,22 @@ int main(void) {
   }
   CHECK(rising && level, "it rises from each end to the middle, the same on both sides");
   int round = 1;
-  for (int i = 0; i <= 20; i++) if (fabsf(v3_len(scope_arc_point(&a, i / 20.0f, 0)) - a.radius) > 1e-4f) round = 0;
-  CHECK(round, "every point is the radius from you");
+  V3 centre = v3(0, a.base_y, 0);                                 /* straight above you, level with the ends */
+  for (int i = 0; i <= 20; i++) if (fabsf(v3_len(v3_sub(scope_arc_point(&a, i / 20.0f, 0), centre)) - a.radius) > 1e-4f) round = 0;
+  CHECK(round, "every point is the radius from its centre, above you");
   /* the lanes' up: square to the arc, leaning toward you at the front and straight up at the ends */
   V3 up_front = v3_sub(scope_arc_point(&a, 0.5f, 1), front), up_end = v3_sub(scope_arc_point(&a, 0, 1), l);
   V3 along = v3_sub(scope_arc_point(&a, 0.501f, 0), scope_arc_point(&a, 0.499f, 0));
-  CHECK(fabsf(v3_len(up_front) - 1) < 1e-4f && fabsf(v3_dot(up_front, along)) < 1e-5f && fabsf(v3_dot(up_front, front)) < 1e-4f,
-        "a lift is square to the arc, and to the line from you to it");
+  CHECK(fabsf(v3_len(up_front) - 1) < 1e-4f && fabsf(v3_dot(up_front, along)) < 1e-5f && fabsf(v3_dot(up_front, v3_sub(front, centre))) < 1e-4f,
+        "a lift is square to the arc, and to the line from its centre to it");
   CHECK(up_front.y > 0 && up_front.z > 0, "at the front it is up and toward you: the lanes face down at you");
   CHECK(fabsf(up_end.y - cosf(a.tilt)) < 1e-4f && fabsf(up_end.x) < 1e-4f, "at the ends it has no part across");
-  /* the lowest trace at the front stays above the panel's top edge as you see it (the edge 16 degrees up) */
-  V3 low = scope_arc_point(&a, 0.5f, -0.18f - 0.14f);
-  CHECK(atan2f(low.y, -low.z) > 20 * (float)FEZ_PI / 180, "the bottom of the right lane clears the panel");
+  /* at the front, the right lane's zero line is well above the panel's top edge as you see it (16 degrees up), and even a
+     full-scale dip (zero line 0.205 below the arc, 0.19 more) only comes down to it; the top stays under 1.45 m */
+  V3 zero_r = scope_arc_point(&a, 0.5f, -0.205f), low = scope_arc_point(&a, 0.5f, -0.205f - 0.19f), top = scope_arc_point(&a, 0.5f, 0.395f);
+  CHECK(atan2f(zero_r.y, -zero_r.z) > 19 * (float)FEZ_PI / 180, "the right lane's zero line clears the panel");
+  CHECK(atan2f(low.y, -low.z) > 15.5f * (float)FEZ_PI / 180, "a full-scale dip at the front just meets the panel's edge");
+  CHECK(top.y < 1.5f, "the top of the left lane is lower than before (1.53 m)");
 
   /* 2) the start: a rising zero crossing in the left channel, at least SHOWN back, so a steady tone holds still */
   unsigned head = 100000;

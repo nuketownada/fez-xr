@@ -9,16 +9,19 @@
 #define SEARCH     (2 * SCOPE_ARC_SHOWN)  /* how far back to look for the trigger, as FEZ's tab does */
 #define SEGMENTS   512        /* straight pieces along the arc for each trace: two samples each */
 #define RAIL_SEGS  64         /* ... and for the zero and half lines, which are smooth */
-#define LANE_GAP   0.18f      /* each lane's zero line, this far above (left) or below (right) the arc */
-#define LANE_HALF  0.14f      /* a full-scale sample (1.0) reaches this far from its zero line */
+#define LANE_GAP   0.205f     /* each lane's zero line, this far above (left) or below (right) the arc */
+#define LANE_HALF  0.19f      /* a full-scale sample (1.0) reaches this far from its zero line: at full scale the two
+                                 lanes come within 3 cm of each other */
 #define CORE_W     0.006f     /* the beam: a bright core this far either side of the trace ... */
 #define GLOW_W     0.016f     /* ... in a dimmer glow this far, as FEZ draws its phosphor beam */
 #define RAIL_W     0.002f
 
 void scope_arc_init(ScopeArc *a) {
   a->radius = 2.5f;                  /* well behind the panel (1 m away) */
-  a->tilt = 30 * (float)FEZ_PI / 180;
-  a->base_y = 0.0f;                  /* the ends at eye height; the front rises to radius * sin(tilt), about 1.25 m */
+  a->tilt = 20 * (float)FEZ_PI / 180;
+  a->base_y = 0.22f;                 /* the ends a little over eye height; the front rises radius * sin(tilt) more, to about
+                                        1.08 m, so the top of the left lane is about 1.45 m up and the bottom of the right
+                                        one, at full scale, just meets the panel's top edge as you see it */
 }
 
 /* The half circle, before tipping, lies level around you: t = 0 is your left (-x), 0.5 straight ahead (-z), 1 your right.
@@ -59,12 +62,11 @@ static void rail(const ScopeArc *a, Scene *sc, float lift, float half_w, float b
   }
 }
 
-/* One ear's lane: the zero line and the half lines, then the beam, glow first and core in front. Like FEZ's tab, the beam
-   is thickened up and down (along the arc's up), not square to the trace. ch: 0 left, 1 right. */
+/* One ear's lane: the zero line, then the beam, glow first and core in front. Like FEZ's tab, the beam is thickened up
+   and down (along the arc's up), not square to the trace. FEZ's tab also draws lines at plus and minus one half; here
+   they are left out, so the two lanes' waves can run nearly into each other (Josh, 5 Dec 2026). ch: 0 left, 1 right. */
 static void lane(const ScopeArc *a, Scene *sc, const float *ring, unsigned start, int ch, float zero, int colour) {
   rail(a, sc, zero, RAIL_W, 0.02f, scene_ink(COL_LINE, 1));
-  rail(a, sc, zero + LANE_HALF / 2, RAIL_W, 0.02f, scene_ink(COL_SEL, 1));
-  rail(a, sc, zero - LANE_HALF / 2, RAIL_W, 0.02f, scene_ink(COL_SEL, 1));
   unsigned mask = SCOPE_RING - 1;
   for (int pass = 0; pass < 2; pass++) {
     float half_w = pass == 0 ? GLOW_W : CORE_W, back = pass == 0 ? 0.01f : 0;
@@ -91,9 +93,9 @@ void scope_arc_draw(const ScopeArc *a, Scene *sc, const float *ring, unsigned he
   /* 2) the two lanes, left above the arc and right below it, in the tab's colours */
   lane(a, sc, ring, start, 0, LANE_GAP, COL_GRN);
   lane(a, sc, ring, start, 1, -LANE_GAP, COL_CYN);
-  /* 3) the plate at the front, under the right lane: the tab's header */
-  V3 under = scope_arc_point(a, 0.5f, -LANE_GAP - LANE_HALF - 0.08f);
-  uint32_t *px = scene_label(sc, under, v3(1, 0, 0), 0.45f);
+  /* 3) the plate at the front, over the left lane, like the tab's header (under the right lane it would be behind the panel) */
+  V3 over = scope_arc_point(a, 0.5f, LANE_GAP + LANE_HALF + 0.08f);
+  uint32_t *px = scene_label(sc, over, v3(1, 0, 0), 0.45f);
   if (!px) return;
   Canvas cv = { px, SCENE_LABEL_W, SCENE_LABEL_H, 0, 0, SCENE_LABEL_W, SCENE_LABEL_H };
   char buf[32];

@@ -67,10 +67,10 @@ tiles shows RULE, TAP, the live cells and the pulser. The blank patch never step
 CASTEP does that; Rule 30 Rain is an example), but a quick grip on the drum steps it once.
 
 **The scope** is a half circle around you, 2.5 m away: from beside your left ear, up over the panel in front, to
-beside your right. It's tipped 30 degrees, so its ends are at eye height and its middle rises about 1.25 m, facing down
-at you. Along it runs what FEZ's SCOPE tab shows: 21 ms of the output from a rising zero crossing in the left channel
-(so a steady tone holds still), left in green above, right in cyan below, each with a zero line and lines at plus and
-minus one half, time running from your left to your right. A plate at the front gives the window and the peak.
+beside your right. It's tipped 20 degrees, so its ends are a little above eye height and its middle rises to about
+1.1 m, the lanes reaching about 1.45 m, facing down at you. Along it runs what FEZ's SCOPE tab shows: 21 ms of the output from a
+rising zero crossing in the left channel (so a steady tone holds still), left in green above, right in cyan below, each
+with a zero line, tall enough that full-scale waves nearly meet, time running from your left to your right. A plate at the front gives the window and the peak.
 
 The theremin writes PITCH (with no new attack) and LPG while the right trigger is held, and sets LPG back to 0 when
 you let go, so a patch with LPG at 0 is silent between phrases. Ticks on the level line from the antenna toward your
