@@ -118,11 +118,12 @@ static void key_event(const SDL_KeyboardEvent *e) {
 /* ---------------------------------------------------------------- the controllers */
 
 /* Each frame, with the synth locked: the thumbsticks are pots MP0..MP3 (as the handheld's sticks are), the face buttons
-   fire the pulsers (right A B, then left A B: P0 to P3, as the STICKS tab's A B X Y), and the hands play the theremin. */
-static void controllers(Xr *xr, Theremin *th, double now_ms) {
+   fire the pulsers (right A B, then left A B: P0 to P3, as the STICKS tab's A B X Y), and the hands play the theremin.
+   `hand` is the controllers as the theremin should hear them (see the frame loop: a trigger the rack is using is left out). */
+static void controllers(const XrHand hand[2], Theremin *th, double now_ms) {
   static int last_axis[4] = { 1, 1, 1, 1 };                     /* (not 0, so the first frame always sets the pots) */
   static int was[2][2];
-  const XrHand *l = &xr->hand[HAND_LEFT], *r = &xr->hand[HAND_RIGHT];
+  const XrHand *l = &hand[HAND_LEFT], *r = &hand[HAND_RIGHT];
   /* desk_gamepad_axis takes SDL's numbers: axes 0..3 are left X, left Y, right X, right Y, and Y is negative upwards */
   int axis[4] = { (int)(l->stick_x * 32767), (int)(-l->stick_y * 32767), (int)(r->stick_x * 32767), (int)(-r->stick_y * 32767) };
   for (int a = 0; a < 4; a++)
@@ -282,10 +283,12 @@ int main(int argc, char **argv) {
     /* 7) with the synth locked: the hands and the screens' tick */
     SDL_LockMutex(lock);
     desk.peak = out_peak;
-    controllers(&xr, &th, (double)now);
+    rack_update(&rack, &synth, xr.hand, (double)now);
+    XrHand played[2] = { xr.hand[0], xr.hand[1] };                /* a trigger turning a weight on the rack is not the theremin's */
+    for (int h = 0; h < 2; h++) if (rack_uses_trigger(&rack, h)) played[h].trigger = 0;
+    controllers(played, &th, (double)now);
     lorenz_update(&lz, &synth, xr.hand, (double)now);
     cellular_update(&ca, &synth, xr.hand, (double)now);
-    rack_update(&rack, &synth, xr.hand, (double)now);
     desk_tick(&desk, (double)(now - last));
     SDL_UnlockMutex(lock);
     last = now;

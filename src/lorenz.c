@@ -107,7 +107,7 @@ void lorenz_update(LorenzView *l, FezSynth *s, const XrHand hands[2], double now
   for (int h = 0; h < 2; h++) {
     const XrHand *hand = &hands[h];
     int was = l->squeezing[h];
-    l->squeezing[h] = hand->valid && (was ? hand->squeeze > XR_GRIP_OFF : hand->squeeze > XR_GRIP_ON);
+    l->squeezing[h] = hand->valid && (was ? hand->squeeze > XR_PRESS_OFF : hand->squeeze > XR_PRESS_ON);
     l->hover[h] = hand->valid && inside(l, hand->pos);
     if (l->squeezing[h] && !was && l->hover[h] && l->grab < 0) {
       l->grab = h;

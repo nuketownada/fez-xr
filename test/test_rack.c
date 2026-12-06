@@ -19,13 +19,15 @@ static double now;
 
 static void frame(void) { now += 11; rack_update(&r, &s, hands, now); }
 static void squeeze(float v) { right->squeeze = v; frame(); }
+static void pull(float v) { right->trigger = v; frame(); }
 static void at(int jack) { right->pos = r.jack[jack].pos; frame(); }
 static void at_point(V3 p) { right->pos = p; frame(); }
 
-/* The right hand turned clockwise by `deg` degrees about the faceplate's axis (as you face the rack), from upright. */
+/* The right hand, pointing ahead (-Z), its wrist turned clockwise by `deg` degrees as you look along it: a turn about
+   the way it points. */
 static void turned(float deg) {
-  float a = -deg * (float)FEZ_PI / 180 / 2;                       /* clockwise as you face it: negative about the axis toward you */
-  Quat q = { r.normal.x * sinf(a), r.normal.y * sinf(a), r.normal.z * sinf(a), cosf(a) };
+  float a = deg * (float)FEZ_PI / 180 / 2;                        /* about -Z: (0, 0, -1) sin(a/2), cos(a/2) */
+  Quat q = { 0, 0, -sinf(a), cosf(a) };
   right->rot = q;
 }
 /* Turn from `from` to `to` degrees a few degrees a frame, as a wrist does. */
@@ -91,27 +93,46 @@ int main(void) {
   CHECK(r.buzz[HAND_RIGHT].amplitude > 0.4f, "a firm pulse as it plugs in");
   CHECK(agrees(), "the rack and FEZ agree");
 
-  /* 3) turning the plug: the detent, then a quarter turn is half the range; ticks; a firm pulse back at 0 */
+  /* 3) turning a weight with the trigger: the detent, then a quarter turn is half the range; ticks; a firm pulse at 0 */
   squeeze(1);
-  CHECK(r.hold[HAND_RIGHT].cable >= 0 && r.hold[HAND_RIGHT].jack == cutoff, "gripping a plug holds it in its jack");
-  turn(0, 6);
-  CHECK(route_w(src("LZX"), REG_CUTOFF) == 0, "a few degrees: still 0 (the detent)");
+  turn(0, 45);
+  CHECK(route_w(src("LZX"), REG_CUTOFF) == 0 && !rack_uses_trigger(&r, HAND_RIGHT), "the grip holds a plug, but turning it does nothing");
+  turned(0); squeeze(0);
+  pull(1);
+  CHECK(rack_uses_trigger(&r, HAND_RIGHT), "the trigger at a plug with a weight: the rack has that trigger (not the theremin)");
+  turn(0, 1.5f);
+  CHECK(route_w(src("LZX"), REG_CUTOFF) == 0, "a degree or two: still 0 (the detent)");
   int ticks = 0;
-  for (int d = 6; d < 45; d += 3) { turned((float)d + 3); frame(); ticks += r.buzz[HAND_RIGHT].amplitude > 0; }
+  for (int d = 3; d <= 45; d += 3) { turned((float)d); frame(); ticks += r.buzz[HAND_RIGHT].amplitude > 0; }
   int w = route_w(src("LZX"), REG_CUTOFF);
-  CHECK(w > 6500 && w < 7000, "45 degrees clockwise: about (45 - 8) degrees' worth, 6735");
+  CHECK(w > 7600 && w < 8100, "45 degrees clockwise: (45 - 2) degrees' worth, about 7830");
   CHECK(ticks == 1, "one tick passing 4096");
+  Quat q = right->rot;                                              /* the arm swung round to the left: not a twist */
+  for (int d = 1; d <= 30; d++) {
+    float a = d * (float)FEZ_PI / 180 / 2;
+    Quat yaw = { 0, sinf(a), 0, cosf(a) };
+    right->rot = q_mul(yaw, q); frame();
+  }
+  CHECK(route_w(src("LZX"), REG_CUTOFF) == w, "swinging the arm does not move the weight, only turning the wrist");
+  turned(45); frame();
   int zero_pulse = 0;
   for (int d = 45; d > 0; d -= 3) { turned((float)d - 3); frame(); if (route_w(src("LZX"), REG_CUTOFF) == 0 && r.buzz[HAND_RIGHT].amplitude > 0.5f) zero_pulse = 1; }
   CHECK(route_w(src("LZX"), REG_CUTOFF) == 0 && zero_pulse, "turned back: 0 again, with a firm pulse");
   turn(0, -30);
   w = route_w(src("LZX"), REG_CUTOFF);
-  CHECK(w < -3500 && w > -4200, "anticlockwise: a negative weight");
+  CHECK(w < -4900 && w > -5300, "anticlockwise: a negative weight");
   turn(-30, -400);
   CHECK(route_w(src("LZX"), REG_CUTOFF) == -32768, "turned far: the end of the range");
   turn(-400, -380);
   CHECK(route_w(src("LZX"), REG_CUTOFF) > -32768, "and turning back moves it at once");
-  turned(0); squeeze(0); frame();
+  pull(0);
+  CHECK(!rack_uses_trigger(&r, HAND_RIGHT), "the trigger let go: the rack lets go of it");
+  w = route_w(src("LZX"), REG_CUTOFF);
+  turn(0, 90);
+  CHECK(route_w(src("LZX"), REG_CUTOFF) == w, "... and turning no longer moves the weight");
+  turned(0); at_point(v3(0, 0, 0)); pull(1); at(cutoff); turn(0, 45);
+  CHECK(route_w(src("LZX"), REG_CUTOFF) == w && !rack_uses_trigger(&r, HAND_RIGHT), "a trigger pulled elsewhere (the theremin's) and brought to a plug: not taken");
+  turned(0); pull(0);
   CHECK(agrees(), "the rack and FEZ agree");
 
   /* 4) pulling the plug: the route goes; let go in the air: the cable goes */
@@ -126,13 +147,15 @@ int main(void) {
   patch(lzx, mix_in1);
   patch(lfo, mix_in2);
   CHECK(s.nroutes == 0 && cables() == 2, "into a MIX with no output yet: cables, no routes");
-  at(mix_in2); squeeze(1); turn(0, 60); turned(0); squeeze(0); frame();
+  at(mix_in2); pull(1); turn(0, 60); turned(0); pull(0);
   int lfo_w = route_w(src("LFO"), REG_CUTOFF);
   CHECK(lfo_w == -99999, "still no route: the MIX goes nowhere yet");
   patch(mix_out, cutoff);
   CHECK(route_w(src("LZX"), REG_CUTOFF) == 0 && route_w(src("LFO"), REG_CUTOFF) > 9000, "MIX out to CUTOFF: both routes, LFO with its weight");
   lfo_w = route_w(src("LFO"), REG_CUTOFF);
-  at(cutoff); squeeze(1);
+  at(cutoff); pull(1);
+  CHECK(!rack_uses_trigger(&r, HAND_RIGHT), "the trigger at a MIX's output plug (no weight there): not taken");
+  pull(0); squeeze(1);
   at_point(v3_add(r.jack[cutoff].pos, v3_scale(r.normal, 0.12f)));
   CHECK(s.nroutes == 0, "the MIX's output pulled: both routes go");
   at(cutoff); squeeze(0);

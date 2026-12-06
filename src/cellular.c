@@ -113,7 +113,7 @@ void cellular_update(CellularView *c, FezSynth *s, const XrHand hands[2], double
   for (int h = 0; h < 2; h++) {
     const XrHand *hand = &hands[h];
     int was = c->squeezing[h];
-    c->squeezing[h] = hand->valid && (was ? hand->squeeze > XR_GRIP_OFF : hand->squeeze > XR_GRIP_ON);
+    c->squeezing[h] = hand->valid && (was ? hand->squeeze > XR_PRESS_OFF : hand->squeeze > XR_PRESS_ON);
     c->at[h] = hand->valid ? what_is_at(c, hand->pos, &c->at_index[h]) : CA_AT_NOTHING;
     if (c->squeezing[h] && !was) {
       if (c->at[h] == CA_AT_TILE)

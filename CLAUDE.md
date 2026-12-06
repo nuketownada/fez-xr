@@ -84,7 +84,11 @@ decides something, note it with the date and who, as FEZ's CLAUDE.md does: "(Jos
 - A swidget (spatial widget) is a device as a thing in the room you take hold of: the Lorenz cube, the drum.
 - The patch rack (rack.c) is the matrix's only UI in the room, rather than wiring between swidgets, which would be a
   rat's nest; fan-in through a MIX and fan-out through a MULT, one cable per jack, rather than stacking plugs; the
-  weight set by turning the plug; pulses in the hands (Josh, 6 Dec 2026). It keeps no routes of its own: every change
+  weight set by turning the plug; pulses in the hands (Josh, 6 Dec 2026). After trying it, Josh found the dead zone far
+  too big and holding a plug to move it and to turn it at once confusing, so the trigger turns a weight and the grip
+  only moves cables, the detent is 2 degrees (it was 8), and the turn is measured about the controller's own pointing
+  axis rather than the faceplate's (Josh, 6 Dec 2026). The rack runs before the theremin each frame, and a trigger the
+  rack is using is kept from it (`rack_uses_trigger`), since the right trigger also plays the theremin. It keeps no routes of its own: every change
   goes straight to FEZ, and when FEZ's list changes some other way the rack follows it (`follow_fez`). A MULT takes only
   a source and a MIX goes only to a destination, so every route has exactly one weight, on one plug. Its modules and
   jacks come from FEZ's tables (REG_GROUPS, SRC_TABLE, PARAM_TABLE); the faceplate is a picture drawn with FEZ's gfx.c,

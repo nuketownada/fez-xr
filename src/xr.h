@@ -19,10 +19,11 @@
 #define XR_MAX_EYES 2
 enum { HAND_LEFT, HAND_RIGHT };
 
-/* A grip squeezed past XR_GRIP_ON takes hold of a thing, and lets go only below XR_GRIP_OFF: the gap between them stops a
-   grip held near one line from taking hold and letting go over and over. Everything you take hold of uses these. */
-#define XR_GRIP_ON  0.5f
-#define XR_GRIP_OFF 0.3f
+/* A grip or trigger pressed past XR_PRESS_ON acts (takes hold, starts turning), and lets go only below XR_PRESS_OFF: the
+   gap between them stops a press held near one line from acting and letting go over and over. Everything you take hold
+   of uses these. */
+#define XR_PRESS_ON  0.5f
+#define XR_PRESS_OFF 0.3f
 
 /* A pulse for one controller's haptics: how strong (0..1; 0 is none) and how long. The parts of the scene ask for them
    (so the tests can see what they asked for), and main.c hands them to xr_buzz. */
