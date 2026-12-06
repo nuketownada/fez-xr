@@ -4,7 +4,7 @@ FEZ is Jon's (github.com/jonphilpott/fez), and fez-xr builds it as it is. Someti
 FEZ does not have yet: usually a public function for something an app can only do by reaching into `FezSynth`. Rather
 than wait, or copy FEZ's code into fez-xr, the change is written as a patch to FEZ and kept here. `flake.nix` applies
 every `*.patch` in this directory, in name order, before it builds FEZ and runs FEZ's own tests. The FEZ it builds then
-calls itself `0.5.22+1` with one patch, `0.5.22+2` with two, so a patched build is never mistaken for Jon's.
+calls itself `0.6.0+1` with one patch on FEZ 0.6.0, `0.6.0+2` with two, so a patched build is never mistaken for Jon's.
 
 These are on their way to Jon, not a fork. Each one:
 

@@ -93,10 +93,10 @@ index 878fee9..b6e6b76 100644
  # Draws every handheld screen to a picture file without a window (see tools/padshot.c).
  padshot: $(CORE) $(DESK) tools/padshot.c core/*.h desk/*.h
 diff --git a/README.md b/README.md
-index b09df2e..9eb91e4 100644
+index a225af4..97e6778 100644
 --- a/README.md
 +++ b/README.md
-@@ -63,6 +63,10 @@ With Nix, `nix develop` gives a shell with the compiler, make and SDL2 for the c
+@@ -64,6 +64,10 @@ With Nix, `nix develop` gives a shell with the compiler, make and SDL2 for the c
  
  Patches and recordings live in `~/FEZ/` (`patches/` and `recordings/`).
  
