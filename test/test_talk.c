@@ -135,7 +135,18 @@ int main(void) {
   talk_receive(&t, "what is this\n", 13);
   CHECK(t.state == TALK_IDLE && t.nin == 0, "nonsense from the helper: not waiting for ever");
 
-  /* 7) half a minute is all it takes */
+  /* 7) words that start with a number ("16th notes ...", as Whisper writes it): not one of the message's own numbers */
+  hold_b(1000); wait_ms(250); read_ask();
+  answer("heard", asked_id, "16th notes at 138 BPM", NULL);
+  CHECK(t.state == TALK_WAIT && !strcmp(t.heard, "16th notes at 138 BPM"), "words that start with a number are heard");
+  answer("block", asked_id, "16 steps.", NEW);
+  CHECK(t.state == TALK_SHOW && !strcmp(t.summary, "16 steps.") && !strcmp(t.fresh, NEW), "and the block after them comes");
+  hold_b(100);
+  hold_b(1000); wait_ms(250); read_ask();
+  answer("error", asked_id, "429 from the API", NULL);
+  CHECK(t.state == TALK_IDLE && !strcmp(t.note, "429 from the API"), "an error that starts with a number is told");
+
+  /* 8) half a minute is all it takes */
   hold_b(33000); wait_ms(250);
   CHECK(read_ask() && asked_sound == TALK_MAX_SOUND, "held too long: the first half minute");
 

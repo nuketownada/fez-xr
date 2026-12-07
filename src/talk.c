@@ -92,7 +92,10 @@ void talk_receive(Talk *t, const char *bytes, int n) {
     while ((end = memchr(t->in, '\n', (size_t)t->nin)) != NULL) {     /* each whole message there is */
       char kind[16];
       int id = 0, na = 0, nb = 0, line = (int)(end - t->in) + 1;
+      *end = '\0';                                                   /* the line alone: sscanf would read on past its end, and take a
+                                                                        number the text starts with ("16th notes") for one of its own */
       int got = sscanf(t->in, "%15s %d %d %d", kind, &id, &na, &nb);
+      *end = '\n';                                                   /* (if the rest is still to come, the line is read again) */
       if (got < 3 || na < 0 || nb < 0 || na > (int)sizeof t->in || nb > (int)sizeof t->in || line + na + nb > (int)sizeof t->in - 1) {
         SDL_Log("talk: the helper sent something else than a message");
         t->nin = 0;
