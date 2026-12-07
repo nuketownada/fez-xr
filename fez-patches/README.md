@@ -31,8 +31,7 @@ should be Jon's FEZ without them.
 
 ## The patches
 
-| Patch | What it adds | Wanted for | Sent to Jon |
-| --- | --- | --- | --- |
-| 0001-fez_remove_route | `fez_remove_route(s, i)`: take route i out of the modulation matrix | a spatial modulation matrix | not yet |
-| 0002-make-lib | `make lib` and `make install-lib`: libfez.a, the headers and fez.pc | building fez-xr against FEZ (the flake used to do it itself) | not yet |
-| 0003-fez_set_route-public | `fez_set_route` moved from FEZ's internals to the public calls, with a comment (made on top of 0001: they touch the same lines of fez.h) | the patch rack adding routes and setting weights | not yet |
+None at the moment. Jon took in the first three on 7 Dec 2026, just after FEZ 0.6.1: `fez_remove_route`, `make lib` with
+`make install-lib`, and `fez_set_route` among the public calls.
+
+When there are some, list them here: the patch, what it adds, what it is wanted for, and whether it has been sent to Jon.

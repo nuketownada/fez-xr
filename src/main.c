@@ -144,6 +144,11 @@ static int translate_mods(SDL_Keymod m) {
   return ((m & SDL_KMOD_SHIFT) ? MOD_SHIFT : 0) | ((m & SDL_KMOD_CTRL) ? MOD_CTRL : 0) | ((m & SDL_KMOD_ALT) ? MOD_ALT : 0);
 }
 
+/* FEZ's Patches tab lets go of the synth around each disk call, so that a slow disk never stops the sound. It does so only from
+   inside the keys' handlers (below, and the text in main), which hold `lock`. */
+static void synth_unlock(void) { SDL_UnlockMutex(lock); }
+static void synth_lock(void) { SDL_LockMutex(lock); }
+
 static void key_event(const SDL_KeyboardEvent *e) {
   int mods = translate_mods(e->mod), key = translate_key(e->key), nk = note_key_char(e->scancode);
   SDL_LockMutex(lock);
@@ -333,7 +338,9 @@ int main(int argc, char **argv) {
     SDL_StartTextInput(win);
   }
 
-  /* 4) sound */
+  /* 4) sound, and from here on the Patches tab lets go of the lock for the disk (the patch on the command line, above, was
+        loaded without it) */
+  desk.audio_unlock = synth_unlock; desk.audio_lock = synth_lock;
   SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, FEZ_SAMPLE_RATE };
   SDL_AudioStream *audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, audio_cb, NULL);
   if (!audio) SDL_Log("no sound: %s", SDL_GetError());

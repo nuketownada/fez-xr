@@ -42,10 +42,9 @@
         (builtins.filter (pkgs.lib.hasSuffix ".patch") (builtins.attrNames (builtins.readDir ./fez-patches))));
 
       # FEZ as a library: libfez.a (the core and the screens, the same files FEZ's own tests build: no SDL, MIDI or OSC),
-      # every header and a pkg-config file (`pkg-config fez`), from FEZ's own `make lib` and `make install-lib`
-      # (fez-patches/0002-make-lib until Jon has it). The check runs FEZ's own test suite, with our patches applied (a
-      # patched FEZ calls itself, for example, 0.6.0+N: N patches). FEZ's Makefile compiles with -ffp-contract=off: fused multiply-add
-      # would change the Lorenz attractor and the filters.
+      # every header and a pkg-config file (`pkg-config fez`), from FEZ's own `make lib` and `make install-lib`. The check runs
+      # FEZ's own test suite, with our patches applied if there are any (a patched FEZ calls itself, for example, 0.6.1+N: N
+      # patches). FEZ's Makefile compiles with -ffp-contract=off: fused multiply-add would change the Lorenz attractor and the filters.
       fez = pkgs: pkgs.stdenv.mkDerivation {
         pname = "fez";
         version = pkgs.lib.fileContents "${fez-src}/VERSION"

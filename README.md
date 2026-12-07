@@ -170,7 +170,7 @@ no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot af
 latest. To try a FEZ change you have not pushed, `nix develop --override-input fez-src path:../fez` builds against a
 local checkout. While an experiment needs something FEZ does not have yet, the change is kept in `fez-patches/` as a
 patch the flake applies to FEZ before building it, on its way to Jon as a pull request (see `fez-patches/README.md`); a
-patched FEZ calls itself `0.6.0+3` and so on (FEZ 0.6.0 with three patches).
+patched FEZ calls itself `0.6.1+3` and so on (FEZ 0.6.1 with three patches). There are none at the moment.
 
 SDL's OpenXR support is on SDL's main branch and ships with SDL 3.6; until then `flake.nix` pins one commit of it and
 builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments that teach, nothing clever.
