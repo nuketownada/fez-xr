@@ -130,11 +130,12 @@ no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot af
     src/lorenz.c    the Lorenz attractor in the room, and taking hold of it
     src/cellular.c  the cellular automaton's drum, its rule tiles, and turning it
     src/scope_arc.c the output waveform on a half circle around you, as FEZ's SCOPE tab draws it
-    src/rack.c      the patch rack: FEZ's modulation matrix as cables, plugging and turning them, and the hands' pulses
+    src/rack.c      the patch rack: FEZ's modulation matrix as cables, plugging them, setting their weights, and the hands' pulses
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
     test/           the glide's, the theremin's, the Lorenz view's, the drum's, the scope arc's and the rack's tests (FEZ's own run when the flake builds it)
     tools/sim.sh    Monado with no headset, for tests
+    blocks/         the test bench for writing blocks by voice: can a small model write FEZ blocks? (blocks/README.md)
 
 **Which FEZ**: `flake.lock` pins a commit of github.com/jonphilpott/fez. `nix flake update fez-src` moves it to Jon's
 latest. To try a FEZ change you have not pushed, `nix develop --override-input fez-src path:../fez` builds against a
@@ -153,6 +154,8 @@ builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments 
   CELLULAR's CADENS, SEQUENCER, TURING, KEYBOARD); a readout of each destination's value.
 - Pulses in the hands for the Lorenz cube and the drum, as the rack has.
 - Strikes timed by deceleration, the trombone.
+- Writing blocks by voice: say what a block should do, see it, say yes. The test bench for the model that writes them
+  is in `blocks/`; the speech recognition (local) and the headset side come after.
 - A standalone headset build (Quest, Frame). The code is portable C and OpenXR; the packaging is the work.
 
 Co-authored by Ada and Joshua Perry.

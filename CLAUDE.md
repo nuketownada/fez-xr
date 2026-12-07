@@ -96,3 +96,8 @@ decides something, note it with the date and who, as FEZ's CLAUDE.md does: "(Jos
   jacks come from FEZ's tables (REG_GROUPS, SRC_TABLE, PARAM_TABLE); the faceplate is a picture drawn with FEZ's gfx.c,
   and a jack's place in the room comes from its place on the picture (`face_point`). Fixed for now; a drawer of
   modules next.
+- Writing blocks by voice is an experiment (`blocks/`, not part of fez-xr yet): the player says what they want to
+  hear, never the code word by word, and speech becomes text on this machine (a local model such as whisper.cpp),
+  never through a hosted service (Josh, 6 Dec 2026). A model (Haiku first) writes the block from FEZ's manual, and FEZ
+  itself checks it (`build/fez-block`) before anyone hears it. Its Python and Anthropic's SDK live only in
+  `nix develop .#blocks`, not in fez-xr's build.

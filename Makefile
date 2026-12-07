@@ -5,6 +5,7 @@
 #   make            build ./fez-xr
 #   make run        run it on the active OpenXR runtime (SteamVR with the Index: start SteamVR first)
 #   make sim        run it on Monado's simulated headset, with no headset and no screen; saves sim-left-eye.ppm
+#   make blocks     build/fez-block, the block checker for writing blocks by voice (see blocks/README.md)
 #   make test       our tests (test/: the glide, the theremin, the Lorenz view, the cellular drum, the scope arc and the patch rack); FEZ's own run when the flake builds it
 
 CC      ?= cc
@@ -12,8 +13,8 @@ CC      ?= cc
 CFLAGS  ?= -std=c99 -D_DEFAULT_SOURCE -O2 -g -Wall -Wextra -Wno-missing-field-initializers -ffp-contract=off
 FEZ_CFLAGS := $(shell pkg-config --cflags fez)
 FEZ_LIBS   := $(shell pkg-config --libs fez)
-XCFLAGS    := $(shell pkg-config --cflags sdl3 openxr)
-XLIBS      := $(shell pkg-config --libs sdl3 openxr) -lm
+XCFLAGS     = $(shell pkg-config --cflags sdl3 openxr)
+XLIBS       = $(shell pkg-config --libs sdl3 openxr) -lm
 
 SRC      := $(wildcard src/*.c)
 SHADERS  := build/scene_vert.h build/scene_frag.h
@@ -73,4 +74,10 @@ build/test_rack: test/test_rack.c src/rack.c src/rack.h src/scene.c src/scene.h 
 clean:
 	rm -rf fez-xr build sim-left-eye.ppm
 
-.PHONY: run sim test clean
+.PHONY: run sim test blocks clean
+
+# The block checker for writing blocks by voice (blocks/README.md): FEZ's compiler and VM only, no SDL
+blocks: build/fez-block
+build/fez-block: blocks/fez_block.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(FEZ_CFLAGS) blocks/fez_block.c -o $@ $(FEZ_LIBS) -lm

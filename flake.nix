@@ -116,6 +116,13 @@
           # Monado's runtime, for `make sim` (see README). A real headset uses whatever runtime is active instead.
           MONADO_RUNTIME_JSON = "${pkgs.monado}/share/openxr/1/openxr_monado.json";
         };
+        # `nix develop .#blocks`: the experiment in writing blocks by voice (blocks/README.md). Python with Anthropic's SDK
+        # for blockwriter.py, FEZ for the checker, and FEZ's manual, which the model is given to learn the language from.
+        blocks = pkgs.mkShell {
+          packages = [ pkgs.gnumake pkgs.pkg-config (pkgs.python3.withPackages (ps: [ ps.anthropic ])) ];
+          buildInputs = [ (fez pkgs) ];
+          FEZ_MANUAL = "${fez-src}/docs/manual.html";
+        };
       });
     };
 }
