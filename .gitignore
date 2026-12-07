@@ -3,3 +3,4 @@
 *.ppm
 /result
 __pycache__/
+/fez-speech/

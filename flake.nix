@@ -85,6 +85,13 @@
         export SIM_LOG=''${SIM_LOG:-''${XDG_RUNTIME_DIR:-/tmp}/fez-xr-monado.log}
         exec bash ${./tools/sim.sh} ${fez-xr pkgs}/bin/fez-xr "$@"
       '';
+
+      # `nix run .#record -- loud`: record the lines in blocks/speech.txt, for testing speech recognition (blocks/README.md).
+      record = pkgs: pkgs.writeShellScriptBin "fez-xr-record" ''
+        export PATH=${pkgs.lib.makeBinPath [ pkgs.pipewire pkgs.coreutils ]}:$PATH
+        export SPEECH_LINES=${./blocks/speech.txt}
+        exec ${pkgs.bash}/bin/bash ${./blocks/record.sh} "$@"
+      '';
     in {
       packages = forAll (pkgs: {
         default = fez-xr pkgs;
@@ -101,6 +108,7 @@
       apps = forAll (pkgs: {
         default = { type = "app"; program = "${fez-xr pkgs}/bin/fez-xr"; };
         sim = { type = "app"; program = "${sim pkgs}/bin/fez-xr-sim"; };
+        record = { type = "app"; program = "${record pkgs}/bin/fez-xr-record"; };
       });
 
       devShells = forAll (pkgs: {

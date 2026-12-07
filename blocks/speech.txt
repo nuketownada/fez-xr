@@ -1,0 +1,14 @@
+pentatonic|Play a random note from C minor pentatonic, somewhere between C3 and C5, every time.
+quarter|Only play every fourth time, and stay quiet the rest.
+octave-down|Make the bells an octave lower.
+half|Make it play only about half the time, at random.
+env-route|Send the envelope to the cutoff at about half strength.
+arpeggio|Step through C, E, G and the C above, one note each time, going up and then back down, starting on C3.
+climb|Raise the pitch by one semitone each time, starting at C3, and go back to C3 after an octave.
+longer-high|Make the higher notes ring longer.
+misheard|Set the cutoff to about half way, and turn the drive right up.
+accents|Move the accents to steps two and six.
+crowded|If the automaton gets crowded, more than ten cells alive, clear it and plant a single cell in the middle.
+lorenz-minor|Play the Lorenz X as a note in A minor every time.
+also-filter|Also open the filter a random amount on each note.
+lfo-down|Make the LFO pull the cutoff down instead of up, fairly strongly.

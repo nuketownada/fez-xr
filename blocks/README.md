@@ -16,6 +16,8 @@ typed requests: no headset, no microphone. Nothing here is part of fez-xr yet.
     cases.py        fourteen requests, each with a check of what the block does when it runs (not how it is written),
                     and a reference block of ours that passes it
     eval.py         every case through a model, scored, with a report of every block in results/
+    speech.txt      the same fourteen requests as a person would say them, to read aloud
+    record.sh       records them, with what FEZ is playing alongside
 
 ## Running it
 
@@ -40,3 +42,14 @@ model down. The report beside the table has every block the model wrote, to read
 whether it is written as a person would want to read it.
 
 Some requests are written as speech recognition might hear them, on purpose: "cut off", "dry of" for DRIVE, "L F O".
+
+## Recording speech
+
+In a performance FEZ plays loudly into the room (Josh, 6 Dec 2026), so speech recognition has to work through it:
+turning FEZ down while the player talks would be heard. To find out how well it does, on the machine with the headset:
+
+    nix run github:nuketownada/fez-xr#record -- quiet        # then loud, drone ...: a name for each set
+    nix run github:nuketownada/fez-xr#record -- loud NODE    # a microphone other than the default input
+
+It shows each line of `speech.txt` and records the microphone and the machine's own output into `fez-speech/`. The
+recordings are someone's voice and this repository is public, so they are never committed (`.gitignore` has them).
