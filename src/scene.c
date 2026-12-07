@@ -3,6 +3,8 @@
 #include "palette.h"
 #include "scene_vert.h"          /* the shaders as SPIR-V words, made from shaders/ by the Makefile (glslangValidator) */
 #include "scene_frag.h"
+#include "sky_vert.h"
+#include "sky_frag.h"
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -28,6 +30,7 @@ static SDL_GPUTexture *texture(SDL_GPUDevice *gpu, int w, int h) {
 int scene_init(Scene *s, SDL_GPUDevice *gpu, SDL_GPUTextureFormat colour_format, SDL_GPUTextureFormat depth_format, int panel_w, int panel_h) {
   memset(s, 0, sizeof *s);
   s->gpu = gpu; s->panel_w = panel_w; s->panel_h = panel_h;
+  s->colour_format = colour_format; s->depth_format = depth_format;
 
   /* 1) the pipeline: one vertex layout, the two shaders, a depth test, no culling (a panel can be seen from behind) */
   SDL_GPUShader *vs = shader(gpu, scene_vert, sizeof scene_vert, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
@@ -112,8 +115,74 @@ int scene_init(Scene *s, SDL_GPUDevice *gpu, SDL_GPUTextureFormat colour_format,
   return 0;
 }
 
+/* The sky's picture as a texture, with smaller and smaller copies of itself (mipmaps): the headset shows fewer pixels than the
+   picture has, and without them the stars would twinkle with every move of the head. NULL if it cannot be made. */
+static SDL_GPUTexture *sky_texture(SDL_GPUDevice *gpu, SDL_Surface *picture) {
+  SDL_Surface *px = SDL_ConvertSurface(picture, SDL_PIXELFORMAT_ARGB8888);   /* 0xAARRGGBB, as every picture here */
+  if (!px) return NULL;
+  Uint32 w = (Uint32)px->w, h = (Uint32)px->h, levels = 1;
+  while (w >> levels) levels++;
+  SDL_GPUTextureCreateInfo ci = { 0 };
+  ci.type = SDL_GPU_TEXTURETYPE_2D; ci.format = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB;
+  ci.width = w; ci.height = h; ci.layer_count_or_depth = 1; ci.num_levels = levels;
+  ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;   /* (the GPU draws the smaller copies) */
+  SDL_GPUTexture *t = SDL_CreateGPUTexture(gpu, &ci);
+  SDL_GPUTransferBufferCreateInfo ti = { SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, w * h * 4, 0 };
+  SDL_GPUTransferBuffer *up = t ? SDL_CreateGPUTransferBuffer(gpu, &ti) : NULL;
+  char *to = up ? SDL_MapGPUTransferBuffer(gpu, up, false) : NULL;
+  if (to) {
+    for (Uint32 y = 0; y < h; y++) memcpy(to + y * w * 4, (char *)px->pixels + y * (Uint32)px->pitch, w * 4);
+    SDL_UnmapGPUTransferBuffer(gpu, up);
+    SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(gpu);
+    SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cb);
+    SDL_GPUTextureTransferInfo src = { up, 0, w, h };
+    SDL_GPUTextureRegion dst = { 0 };
+    dst.texture = t; dst.w = w; dst.h = h; dst.d = 1;
+    SDL_UploadToGPUTexture(cp, &src, &dst, false);
+    SDL_EndGPUCopyPass(cp);
+    SDL_GenerateMipmapsForGPUTexture(cb, t);
+    SDL_SubmitGPUCommandBuffer(cb);
+  } else if (t) { SDL_ReleaseGPUTexture(gpu, t); t = NULL; }
+  if (up) SDL_ReleaseGPUTransferBuffer(gpu, up);                  /* (SDL keeps it until the GPU has read it) */
+  SDL_DestroySurface(px);
+  return t;
+}
+
+int scene_sky(Scene *s, SDL_Surface *picture, float light) {
+  /* 1) its pipeline: its own shaders, no vertices to read, and no depth test or write, since it is drawn first and is behind it all */
+  SDL_GPUShader *vs = shader(s->gpu, sky_vert, sizeof sky_vert, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+  SDL_GPUShader *fs = shader(s->gpu, sky_frag, sizeof sky_frag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+  SDL_GPUColorTargetDescription ct = { 0 };
+  ct.format = s->colour_format;
+  SDL_GPUGraphicsPipelineCreateInfo pi = { 0 };
+  pi.vertex_shader = vs; pi.fragment_shader = fs;
+  pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+  pi.target_info.color_target_descriptions = &ct; pi.target_info.num_color_targets = 1;
+  pi.target_info.has_depth_stencil_target = true; pi.target_info.depth_stencil_format = s->depth_format;
+  if (vs && fs) s->sky_pipe = SDL_CreateGPUGraphicsPipeline(s->gpu, &pi);
+  if (vs) SDL_ReleaseGPUShader(s->gpu, vs);
+  if (fs) SDL_ReleaseGPUShader(s->gpu, fs);
+
+  /* 2) a sampler that joins the picture's left edge to its right, and uses the smaller copies */
+  SDL_GPUSamplerCreateInfo si = { 0 };
+  si.min_filter = SDL_GPU_FILTER_LINEAR; si.mag_filter = SDL_GPU_FILTER_LINEAR; si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+  si.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+  si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  si.max_lod = 16;
+  s->sky_sampler = SDL_CreateGPUSampler(s->gpu, &si);
+
+  /* 3) the picture. Without every part there is no sky, and scene_draw goes by s->sky */
+  if (s->sky_pipe && s->sky_sampler) s->sky = sky_texture(s->gpu, picture);
+  s->sky_light = light;
+  if (!s->sky) { SDL_Log("no sky: %s", SDL_GetError()); return -1; }
+  return 0;
+}
+
 void scene_free(Scene *s) {
   if (!s->gpu) return;
+  if (s->sky) SDL_ReleaseGPUTexture(s->gpu, s->sky);
+  if (s->sky_sampler) SDL_ReleaseGPUSampler(s->gpu, s->sky_sampler);
+  if (s->sky_pipe) SDL_ReleaseGPUGraphicsPipeline(s->gpu, s->sky_pipe);
   SDL_ReleaseGPUGraphicsPipeline(s->gpu, s->pipe); SDL_ReleaseGPUGraphicsPipeline(s->gpu, s->glass_pipe);
   SDL_ReleaseGPUSampler(s->gpu, s->sampler);
   for (int i = 0; i < SCENE_PANELS; i++) { SDL_ReleaseGPUTexture(s->gpu, s->panel[i]); SDL_ReleaseGPUTransferBuffer(s->gpu, s->panel_up[i]); }
@@ -296,9 +365,20 @@ void scene_draw(Scene *s, SDL_GPUCommandBuffer *cb, SDL_GPUTexture *target, SDL_
   dt.texture = depth; dt.clear_depth = 1; dt.load_op = SDL_GPU_LOADOP_CLEAR; dt.store_op = SDL_GPU_STOREOP_DONT_CARE;
   dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE; dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE; dt.cycle = true;
   SDL_GPURenderPass *rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
-  SDL_BindGPUGraphicsPipeline(rp, s->pipe);
   SDL_GPUViewport vp = { 0, 0, (float)w, (float)h, 0, 1 };
   SDL_SetGPUViewport(rp, &vp);
+  if (s->sky) {                                                   /* first, behind everything: the eye's turn without its place */
+    Mat4 turn = view;
+    turn.m[12] = turn.m[13] = turn.m[14] = 0;
+    turn = mat_mul(turn, proj);
+    SDL_BindGPUGraphicsPipeline(rp, s->sky_pipe);
+    SDL_PushGPUVertexUniformData(cb, 0, &turn, sizeof turn);
+    SDL_PushGPUFragmentUniformData(cb, 0, &s->sky_light, sizeof s->sky_light);
+    SDL_GPUTextureSamplerBinding tb = { s->sky, s->sky_sampler };
+    SDL_BindGPUFragmentSamplers(rp, 0, &tb, 1);
+    SDL_DrawGPUPrimitives(rp, 36, 1, 0, 0);
+  }
+  SDL_BindGPUGraphicsPipeline(rp, s->pipe);
   SDL_GPUBufferBinding vb = { s->verts_gpu, 0 };
   SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
   Mat4 vp_mat = mat_mul(view, proj);

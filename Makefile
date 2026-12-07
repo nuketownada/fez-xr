@@ -17,18 +17,18 @@ XCFLAGS     = $(shell pkg-config --cflags sdl3 openxr)
 XLIBS       = $(shell pkg-config --libs sdl3 openxr) -lm
 
 SRC      := $(wildcard src/*.c)
-SHADERS  := build/scene_vert.h build/scene_frag.h
+SHADERS  := build/scene_vert.h build/scene_frag.h build/sky_vert.h build/sky_frag.h
 
 fez-xr: $(SRC) $(SHADERS) src/*.h
 	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc -Ibuild $(XCFLAGS) $(SRC) -o $@ $(FEZ_LIBS) $(XLIBS)
 
 # GLSL to SPIR-V, written as a C array named after the file (scene.vert -> scene_vert)
-build/scene_vert.h: shaders/scene.vert
+build/%_vert.h: shaders/%.vert
 	@mkdir -p build
-	glslangValidator -V --quiet --vn scene_vert $< -o $@
-build/scene_frag.h: shaders/scene.frag
+	glslangValidator -V --quiet --vn $*_vert $< -o $@
+build/%_frag.h: shaders/%.frag
 	@mkdir -p build
-	glslangValidator -V --quiet --vn scene_frag $< -o $@
+	glslangValidator -V --quiet --vn $*_frag $< -o $@
 
 run: fez-xr
 	./fez-xr

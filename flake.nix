@@ -114,9 +114,22 @@
         export WHISPER_MODEL=${whisper-model pkgs} FEZ_MANUAL=${fez-src}/docs/manual.html FEZ_BLOCK=${fez-block pkgs}/bin/fez-block
         exec ${python pkgs}/bin/python3 ${./blocks}/helper.py
       '';
+      # The sky `nix run` puts round the room: Rogland Clear Night, from Poly Haven (polyhaven.com, CC0), turned so that the Milky Way's
+      # arch is straight ahead, as a PNG, which SDL reads by itself. `-- --sky other.png` has another, `-- --sky none` the dark.
+      sky = pkgs: pkgs.runCommand "fez-xr-sky.png" { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
+        magick ${pkgs.fetchurl {
+          name = "rogland_clear_night.jpg";
+          url = "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/rogland_clear_night.jpg";
+          hash = "sha256-GdWdTsilWpi935+VEf3qWN2H9akMv9VQ3oyUb4LrAV0=";
+        }} -roll -1475+0 -depth 8 png24:$out
+      '';
+      with-sky = pkgs: pkgs.writeShellScriptBin "fez-xr-with-sky" ''
+        exec ${fez-xr pkgs}/bin/fez-xr --sky ${sky pkgs} "$@"
+      '';
+
       # `nix run .#talk`: the app, with blocks written by voice. Arguments go to fez-xr: `nix run .#talk -- --mic Valve`.
       talk = pkgs: pkgs.writeShellScriptBin "fez-xr-talk" ''
-        exec ${fez-xr pkgs}/bin/fez-xr --talk ${helper pkgs}/bin/fez-xr-helper "$@"
+        exec ${with-sky pkgs}/bin/fez-xr-with-sky --talk ${helper pkgs}/bin/fez-xr-helper "$@"
       '';
     in {
       packages = forAll (pkgs: {
@@ -124,6 +137,7 @@
         fez-xr = fez-xr pkgs;
         sim = sim pkgs;
         helper = helper pkgs;
+        sky = sky pkgs;
         sdl3xr = sdl3xr pkgs;
         fez = fez pkgs;
       });
@@ -144,7 +158,7 @@
 
       # `nix run`: the app on the active OpenXR runtime (start SteamVR first). `nix run .#sim`: on a simulated headset.
       apps = forAll (pkgs: {
-        default = { type = "app"; program = "${fez-xr pkgs}/bin/fez-xr"; };
+        default = { type = "app"; program = "${with-sky pkgs}/bin/fez-xr-with-sky"; };
         sim = { type = "app"; program = "${sim pkgs}/bin/fez-xr-sim"; };
         talk = { type = "app"; program = "${talk pkgs}/bin/fez-xr-talk"; };
         record = { type = "app"; program = "${record pkgs}/bin/fez-xr-record"; };

@@ -13,6 +13,9 @@
      --shot FILE     after the first second (or after --seconds), save the left eye's view as a PPM picture, then quit
      --look X,Y,Z    ... with the eye turned to look at that point of the room (metres; the Lorenz cube is at -1,0.15,-0.7,
                      the patch rack at 0,-0.62,-0.65, FEZ's screens at 1.4,-0.1,0.24)
+     --sky FILE.png  a 360 degree picture round the room (equirectangular: twice as wide as high, its middle straight ahead);
+                     `none` for the dark
+     --sky-light L   ... how bright, 0 to 1 (default 0.3: FEZ's colours are made for black)
      --talk HELPER   write blocks by voice (talk.h); HELPER is the program that hears and writes (blocks/helper.py)
      --record SET    record speech while FEZ plays, instead of showing FEZ's screens (speech.h): all, quiet, rhythm or drone
      --lines FILE    ... the lines to read (default blocks/speech.txt)
@@ -246,12 +249,15 @@ static int save_shot(Xr *xr, Scene *sc, const char *path, const V3 *look) {
 /* ---------------------------------------------------------------- start up, and the frame loop */
 
 int main(int argc, char **argv) {
-  const char *patch = NULL, *shot = NULL, *record = NULL, *lines = "blocks/speech.txt", *mic_name = NULL, *helper = NULL;
+  const char *patch = NULL, *shot = NULL, *record = NULL, *lines = "blocks/speech.txt", *mic_name = NULL, *helper = NULL, *sky_path = NULL;
+  float sky_light = 0.3f;
   double seconds = 0;
   V3 look; int has_look = 0;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
     else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
+    else if (!strcmp(argv[i], "--sky") && i + 1 < argc) sky_path = argv[++i];
+    else if (!strcmp(argv[i], "--sky-light") && i + 1 < argc) sky_light = (float)atof(argv[++i]);
     else if (!strcmp(argv[i], "--talk") && i + 1 < argc) helper = argv[++i];
     else if (!strcmp(argv[i], "--record") && i + 1 < argc) record = argv[++i];
     else if (!strcmp(argv[i], "--lines") && i + 1 < argc) lines = argv[++i];
@@ -295,6 +301,10 @@ int main(int argc, char **argv) {
     if (!mic || talk_init(&talk, helper, mic) != 0) { SDL_Quit(); return 1; }
     talking = 1;
   }
+
+  /* the sky's picture, read before the headset is waiting for frames (a large one takes a second or so) */
+  SDL_Surface *sky = NULL;
+  if (sky_path && strcmp(sky_path, "none") != 0 && !(sky = SDL_LoadPNG(sky_path))) SDL_Log("no sky: %s: %s", sky_path, SDL_GetError());
 
   /* 2) OpenXR, then the scene drawn in it */
   Xr xr;
@@ -353,6 +363,7 @@ int main(int argc, char **argv) {
     if (!scene_ready) {
       if (scene_init(&sc, xr.gpu, xr.color_format, xr.depth_format, PANEL_W, PANEL_H) != 0) break;
       scene_ready = 1;
+      if (sky) { scene_sky(&sc, sky, sky_light); SDL_DestroySurface(sky); sky = NULL; }
     }
     int draw = xr_frame_begin(&xr);
     if (fake) fake_hands(&xr, &th);

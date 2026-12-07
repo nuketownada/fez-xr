@@ -10,6 +10,8 @@
    Anything coloured with alpha under 1 (Colour.a) is see-through: it goes in a list of its own, drawn after everything
    else, blended over what is behind it, and without hiding what is drawn after it (it does not write depth).
 
+   Round it all, if there is one, a sky: a picture seen by direction alone, as if it were infinitely far away (scene_sky).
+
    Per frame:  scene_begin; scene_panel, scene_box ...;  then scene_upload (in a command buffer, before any eye), then
    scene_draw once per eye. */
 #ifndef FEZXR_SCENE_H
@@ -37,6 +39,9 @@ typedef struct {
   SDL_GPUDevice *gpu;
   SDL_GPUGraphicsPipeline *pipe, *glass_pipe;   /* solid, and see-through (blended, no depth written) */
   SDL_GPUSampler *sampler;
+  SDL_GPUGraphicsPipeline *sky_pipe; SDL_GPUSampler *sky_sampler; SDL_GPUTexture *sky;   /* NULL with no sky: the room is nearly black */
+  float sky_light;
+  SDL_GPUTextureFormat colour_format, depth_format;
   SDL_GPUTexture *panel[SCENE_PANELS], *white, *label_tex[SCENE_LABELS], *face_tex;
   SDL_GPUTransferBuffer *panel_up[SCENE_PANELS], *label_up, *vert_up, *face_up;
   SDL_GPUBuffer *verts_gpu;
@@ -58,6 +63,10 @@ typedef struct {
 
 /* colour_format and depth_format: the eyes' (xr.h). A panel is panel_w x panel_h pixels. 0 on success. */
 int  scene_init(Scene *s, SDL_GPUDevice *gpu, SDL_GPUTextureFormat colour_format, SDL_GPUTextureFormat depth_format, int panel_w, int panel_h);
+/* Put a sky round the scene: an equirectangular picture (twice as wide as high, its middle straight ahead), in any pixel format.
+   light: how bright, 1 as it is; FEZ's colours are made for black, so well under 1. 0 on success; otherwise -1, the reason is
+   logged, and there is no sky. */
+int  scene_sky(Scene *s, SDL_Surface *picture, float light);
 void scene_free(Scene *s);
 void scene_begin(Scene *s);
 /* Panel `which`: a picture (0xAARRGGBB, kept by the caller until the frame is drawn) on a rectangle centred at c, reaching

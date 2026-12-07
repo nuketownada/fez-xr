@@ -50,6 +50,10 @@ key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the 
 | A grip on a pulser's tile (P0 to P3) | that pulser runs the chosen block, or no longer does |
 | A trigger at a plug with a weight, hand moved left or right | the route's weight, until you let go of the trigger: right more, left less, from where the trigger was pulled (20 cm is 0 to either end, with a 5 mm detent at 0). The theremin does not hear a trigger the rack is using |
 
+**The sky**: `nix run` puts a 360 degree picture round the room, a desert under the Milky Way for now. `-- --sky picture.png` has
+another: an equirectangular PNG, twice as wide as high (8192 x 4096 is as sharp as the Index shows), its middle straight ahead.
+`-- --sky-light 0.5` is brighter (0 to 1, usually 0.3: FEZ's colours are made for black), and `-- --sky none` is the dark.
+
 **The block board** is straight ahead: the chosen block's code, the sixteen blocks as tiles along the bottom, marked as the
 grid over FEZ's editor is (amber chosen, magenta as it runs, red halted), and the four pulsers that can run it. FEZ's own
 screens are to your right, past the drum.
@@ -157,7 +161,7 @@ no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot af
     src/text.c      text in rows, for the pages drawn on the panels
     src/speech.c    `--record`: recording speech while FEZ plays, to test speech recognition with (blocks/README.md)
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
-    shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
+    shaders/        the shaders, the scene's and the sky's (GLSL, compiled to SPIR-V by the Makefile)
     test/           the glide's, the theremin's, the Lorenz view's, the drum's, the scope arc's, the rack's, the board's, the speech recorder's and the voice's tests (FEZ's own run when the flake builds it)
     tools/sim.sh    Monado with no headset, for tests
     blocks/         blocks by voice: the helper that hears and writes them, and the test bench for it (blocks/README.md)
@@ -181,5 +185,7 @@ builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments 
 - Strikes timed by deceleration, the trombone.
 - Turning pulsers on and off, and setting their rates, from the board; running a block once.
 - A standalone headset build (Quest, Frame). The code is portable C and OpenXR; the packaging is the work.
+
+The sky is Rogland Clear Night from Poly Haven (polyhaven.com), CC0.
 
 Co-authored by Ada and Joshua Perry.
