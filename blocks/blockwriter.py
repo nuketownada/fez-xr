@@ -32,10 +32,13 @@ import time
 import anthropic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CHECKER = os.path.join(HERE, "..", "build", "fez-block")
+CHECKER = os.environ.get("FEZ_BLOCK") or os.path.join(HERE, "..", "build", "fez-block")
+BLOCK_CHARS = 1278        # the most text FEZ's editor lets a block have (BLOCK_SRC_MAX, less its ends)
 
 # Haiku first: it is the cheapest, and if it writes good blocks nothing bigger is needed. Sonnet is the step up.
 DEFAULT_MODEL = "claude-haiku-5-5"
+# How hard it thinks before it answers: low, medium, high ... More is slower.
+DEFAULT_EFFORT = "medium"
 
 # What the model is told about its job. FEZ's manual follows it (see system_prompt), so this part only has to say what
 # is special about writing a block for someone in a headset.
@@ -91,6 +94,8 @@ def system_prompt(manual):
 
 def check(source, setup=None, runs=64):
     """Ask FEZ: build/fez-block compiles the block and runs it (see fez_block.c). Returns its answer as a dict."""
+    if len(source) > BLOCK_CHARS:
+        return {"ok": False, "error": f"the text is {len(source)} characters, and a block has room for {BLOCK_CHARS}", "token": "", "pos": -1}
     args = [CHECKER, "--runs", str(runs)]
     tmp = None
     if setup:
@@ -109,7 +114,8 @@ def check(source, setup=None, runs=64):
 def refusal_from_fez(result):
     """FEZ's complaint about a block, in a sentence, or None if it has none."""
     if not result["ok"]:
-        return f"FEZ would not compile it: {result['error']} (at the token {result['token']!r})."
+        where = f" (at the token {result['token']!r})" if result["token"] else ""
+        return f"FEZ would not compile it: {result['error']}{where}."
     if result["fault"]:
         return f"It compiled, but faulted when it ran: {result['fault']}."
     return None
@@ -123,9 +129,10 @@ def parse_answer(text):
     return text[:m.start()].strip(), m.group(1).rstrip() + "\n"
 
 
-def write_block(client, request, current="", setup=None, model=DEFAULT_MODEL, retries=1, manual=None):
+def write_block(client, request, current="", setup=None, model=DEFAULT_MODEL, retries=1, manual=None, effort=DEFAULT_EFFORT,
+                clean=lambda text: text):
     """One request, as described at the top. Returns a dict: the summary and source of the last attempt, FEZ's check
-    of it, how many attempts it took, the tokens used and how long it took."""
+    of it, how many attempts it took, the tokens used and how long it took. `clean` is done to the block before FEZ checks it."""
     manual = manual or manual_text(os.environ["FEZ_MANUAL"])
     context = f"The block now:\n```\n{current.strip() or '(empty)'}\n```\n"
     if setup:
@@ -135,7 +142,8 @@ def write_block(client, request, current="", setup=None, model=DEFAULT_MODEL, re
     began = time.monotonic()
     summary, source, result = "", None, None
     for attempt in range(1, retries + 2):
-        response = client.messages.create(model=model, max_tokens=16000, system=system_prompt(manual), messages=messages)
+        response = client.messages.create(model=model, max_tokens=16000, system=system_prompt(manual), messages=messages,
+                                          output_config={"effort": effort})
         u = response.usage
         usage["input"] += u.input_tokens
         usage["cache_write"] += u.cache_creation_input_tokens or 0
@@ -150,6 +158,7 @@ def write_block(client, request, current="", setup=None, model=DEFAULT_MODEL, re
             complaint = "There was no fenced code block in your answer. Answer in the form asked for."
             result = None
         else:
+            source = clean(source)
             result = check(source, setup)
             complaint = refusal_from_fez(result)
         if complaint is None or attempt > retries:

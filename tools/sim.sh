@@ -4,7 +4,8 @@
 #
 #   tools/sim.sh ./fez-xr --shot sim-left-eye.ppm
 #
-# FEZXR_FAKE_HANDS=1 is set (SIM_HANDS=0 to leave it out), so the theremin has hands to play with. The program's audio goes nowhere (SDL's dummy driver).
+# FEZXR_FAKE_HANDS=1 is set (SIM_HANDS=0 to leave it out), so the theremin has hands to play with. The program's audio goes nowhere (SDL's
+# dummy driver), unless SDL_AUDIO_DRIVER says otherwise: with `disk`, SDL_AUDIO_DISK_INPUT_FILE is what the microphone hears.
 set -u
 : "${MONADO_RUNTIME_JSON:?run this inside nix develop}"
 LOG=${SIM_LOG:-build/monado.log}
@@ -27,4 +28,4 @@ if [ ! -S "$RUN/monado_comp_ipc" ]; then
   [ -S "$RUN/monado_comp_ipc" ] || { echo "sim.sh: Monado did not start; see $LOG" >&2; exit 1; }
 fi
 FAKE=; [ "${SIM_HANDS:-1}" = 1 ] && FAKE=1
-XR_RUNTIME_JSON=$MONADO_RUNTIME_JSON SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy timeout 60 env ${FAKE:+FEZXR_FAKE_HANDS=1} "$@"
+XR_RUNTIME_JSON=$MONADO_RUNTIME_JSON SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=${SDL_AUDIO_DRIVER:-dummy} timeout 60 env ${FAKE:+FEZXR_FAKE_HANDS=1} "$@"

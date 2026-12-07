@@ -31,14 +31,11 @@ import wave
 import numpy as np
 from scipy.signal import resample_poly
 
+from prompt import WHISPER_PROMPT
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = os.path.join(HERE, "..", "build", "whisper")
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{}.bin"
-
-# Whisper takes a prompt: text it should think came just before, which tips it toward that text's words and spelling.
-# These are FEZ's words and a player's, in no line's order.
-PROMPT = ("FEZ synthesiser. LFO, LZX, Lorenz, envelope, cutoff, drive, wavefolder, pulser, automaton, cells, gate, release, "
-          "delay, pitch, C3, A4, semitone, octave, pentatonic, minor, random, accents, steps, route.")
 
 
 def read_wav(path):
@@ -147,7 +144,7 @@ def main():
                 clips[name] = os.path.join(tmp, f"{s}-{name}.wav")
                 write_wav16k(clips[name], sound[start:end], rate)
             for model in a.models.split(","):
-                texts, seconds = transcribe(model, clips, "" if a.no_prompt else PROMPT)
+                texts, seconds = transcribe(model, clips, "" if a.no_prompt else WHISPER_PROMPT)
                 wrong = total = right = 0
                 misses = []
                 for name, (_, _, said) in lines.items():

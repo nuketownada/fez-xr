@@ -1,4 +1,4 @@
-/* FEZ in VR: the desktop FEZ on a panel floating in front of you, the controllers as the handheld's sticks and buttons,
+/* FEZ in VR: the desktop FEZ on a panel floating to your right, its devices as things in the room, the controllers as the handheld's sticks and buttons,
    and a theremin to play with your hands.
 
    It is the same program as the desktop app as far as the synth and its screens go: core/ for the sound, desk/ for the
@@ -12,14 +12,17 @@
      --seconds S     quit after S seconds of frames (for tests)
      --shot FILE     after the first second (or after --seconds), save the left eye's view as a PPM picture, then quit
      --look X,Y,Z    ... with the eye turned to look at that point of the room (metres; the Lorenz cube is at -1,0.15,-0.7,
-                     the patch rack at 0,-0.62,-0.65)
+                     the patch rack at 0,-0.62,-0.65, FEZ's screens at 1.4,-0.1,0.24)
+     --talk HELPER   write blocks by voice (talk.h); HELPER is the program that hears and writes (blocks/helper.py)
      --record SET    record speech while FEZ plays, instead of showing FEZ's screens (speech.h): all, quiet, rhythm or drone
      --lines FILE    ... the lines to read (default blocks/speech.txt)
-     --mic NAME      ... the microphone whose name has NAME in it (default: the computer's default input)
+     --mic NAME      for --talk and --record: the microphone whose name has NAME in it (default: the computer's default input)
    FEZXR_FAKE_HANDS=1 holds two pretend controllers in place (the right one near the antenna, its trigger down, the
-   left one over the loop), for testing the theremin with no controllers. With --record they press A once a second. */
+   left one over the loop), for testing the theremin with no controllers. With --record they press A once
+   a second; with --talk the left one holds its talk button from 2 s to 8 s, and says yes at 30 s. */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +35,9 @@
 #include "cellular.h"
 #include "scope_arc.h"
 #include "rack.h"
+#include "board.h"
 #include "speech.h"
+#include "talk.h"
 
 #define PANEL_W 1024              /* the FEZ picture: the desktop's home size, the Raspberry Pi LCD's */
 #define PANEL_H 600
@@ -41,10 +46,13 @@
 static FezSynth synth;
 static Speech speech;
 static int recording_speech;       /* --record */
+static Talk talk;
+static int talking;                /* --talk */
 static Desk desk;
 static Pad pad;
 static SDL_Mutex *lock;
 static uint32_t pixels[PANEL_W * PANEL_H];
+static uint32_t board_pixels[BOARD_W * BOARD_H];   /* (a panel's size too: scene.h sends both alike) */
 static float scope_ring[2 * SCOPE_RING];
 static volatile unsigned scope_head;
 static volatile float out_peak;
@@ -81,26 +89,26 @@ static void SDLCALL audio_cb(void *ud, SDL_AudioStream *stream, int additional, 
   out_peak = peak;
 }
 
-/* Open the microphone for --record: the first whose name has `name` in it, or the default one. It starts at once. */
-static SDL_AudioStream *open_mic(const char *name) {
+/* Open the microphone for --record and --talk, giving sound as `spec` says: the first whose name has `name` in it, or the default one. It starts at once. */
+static SDL_AudioStream *open_mic(const char *name, SDL_AudioSpec spec) {
   SDL_AudioDeviceID id = SDL_AUDIO_DEVICE_DEFAULT_RECORDING;
   if (name) {
     int n = 0;
     SDL_AudioDeviceID *all = SDL_GetAudioRecordingDevices(&n);
     for (int i = 0; i < n; i++) {
       const char *called = SDL_GetAudioDeviceName(all[i]);
-      SDL_Log("record: microphone: %s", called ? called : "(no name)");
+      SDL_Log("microphone: %s", called ? called : "(no name)");
       if (id == SDL_AUDIO_DEVICE_DEFAULT_RECORDING && called && SDL_strcasestr(called, name)) id = all[i];
     }
     SDL_free(all);
-    if (id == SDL_AUDIO_DEVICE_DEFAULT_RECORDING) { SDL_Log("record: no microphone has \"%s\" in its name", name); return NULL; }
+    if (id == SDL_AUDIO_DEVICE_DEFAULT_RECORDING) { SDL_Log("no microphone has \"%s\" in its name", name); return NULL; }
   }
-  SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, FEZ_SAMPLE_RATE }, device;
-  SDL_AudioStream *mic = SDL_OpenAudioDeviceStream(id, &spec, NULL, NULL);   /* no callback: speech_write takes what has come */
-  if (!mic) { SDL_Log("record: no microphone: %s", SDL_GetError()); return NULL; }
+  SDL_AudioSpec device;
+  SDL_AudioStream *mic = SDL_OpenAudioDeviceStream(id, &spec, NULL, NULL);   /* no callback: speech_write or talk_io takes what has come */
+  if (!mic) { SDL_Log("no microphone: %s", SDL_GetError()); return NULL; }
   const char *called = SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(mic));
   if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(mic), &device, NULL))
-    SDL_Log("record: using %s, %d channel(s) at %d Hz", called ? called : "the default microphone", device.channels, device.freq);
+    SDL_Log("microphone: using %s, %d channel(s) at %d Hz", called ? called : "the default microphone", device.channels, device.freq);
   SDL_ResumeAudioStreamDevice(mic);
   return mic;
 }
@@ -181,6 +189,21 @@ static void fake_hands(Xr *xr, const Theremin *th) {
   l->trigger = 0.5f;
 }
 
+/* The large pictures: the block board ahead, and FEZ's own screens to your right, past the drum, turned to face you (Josh,
+   6 Dec 2026: the things in the room are slowly taking their place). While recording speech, the lines to read are ahead. */
+static void place_panels(Scene *sc, const Board *board) {
+  const float half = 0.70f, half_h = half * PANEL_H / PANEL_W, tilt = 0.15f;
+  if (recording_speech) {
+    scene_panel(sc, 0, pixels, v3(0, -0.10f, -1.0f), v3(half, 0, 0), v3(0, cosf(tilt) * half_h, -sinf(tilt) * half_h));
+    return;
+  }
+  const float turn = 100 * (float)FEZ_PI / 180, away = 1.4f;       /* round to the right from straight ahead (90 would put its near edge behind the drum) */
+  V3 ahead = v3(sinf(turn), 0, -cosf(turn)), right = v3(cosf(turn), 0, sinf(turn));
+  V3 up = v3_add(v3(0, cosf(tilt) * half_h, 0), v3_scale(ahead, sinf(tilt) * half_h));   /* the top edge leans away */
+  scene_panel(sc, 0, pixels, v3_add(v3_scale(ahead, away), v3(0, -0.10f, 0)), v3_scale(right, half), up);
+  board_draw(board, sc, 1, board_pixels);
+}
+
 /* ---------------------------------------------------------------- a picture of the left eye, for tests (--shot) */
 
 static int save_shot(Xr *xr, Scene *sc, const char *path, const V3 *look) {
@@ -223,12 +246,13 @@ static int save_shot(Xr *xr, Scene *sc, const char *path, const V3 *look) {
 /* ---------------------------------------------------------------- start up, and the frame loop */
 
 int main(int argc, char **argv) {
-  const char *patch = NULL, *shot = NULL, *record = NULL, *lines = "blocks/speech.txt", *mic_name = NULL;
+  const char *patch = NULL, *shot = NULL, *record = NULL, *lines = "blocks/speech.txt", *mic_name = NULL, *helper = NULL;
   double seconds = 0;
   V3 look; int has_look = 0;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
     else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
+    else if (!strcmp(argv[i], "--talk") && i + 1 < argc) helper = argv[++i];
     else if (!strcmp(argv[i], "--record") && i + 1 < argc) record = argv[++i];
     else if (!strcmp(argv[i], "--lines") && i + 1 < argc) lines = argv[++i];
     else if (!strcmp(argv[i], "--mic") && i + 1 < argc) mic_name = argv[++i];
@@ -262,10 +286,14 @@ int main(int argc, char **argv) {
     SDL_GetCurrentTime(&t);
     SDL_TimeToDateTime(t, &d, true);
     snprintf(dir, sizeof dir, "fez-speech/%04d-%02d-%02d-%02d%02d%02d", d.year, d.month, d.day, d.hour, d.minute, d.second);
-    mic = open_mic(mic_name);
+    mic = open_mic(mic_name, (SDL_AudioSpec){ SDL_AUDIO_F32, 2, FEZ_SAMPLE_RATE });
     if (!mic || speech_init(&speech, record, lines, dir, mic) != 0) { SDL_Quit(); return 1; }
     speech_begin(&speech, &synth);
     recording_speech = 1;
+  } else if (helper) {                                             /* --talk: the microphone, and the helper started */
+    mic = open_mic(mic_name, (SDL_AudioSpec){ SDL_AUDIO_S16, 1, TALK_RATE });
+    if (!mic || talk_init(&talk, helper, mic) != 0) { SDL_Quit(); return 1; }
+    talking = 1;
   }
 
   /* 2) OpenXR, then the scene drawn in it */
@@ -281,6 +309,8 @@ int main(int argc, char **argv) {
   scope_arc_init(&arc);
   Rack rack;
   rack_init(&rack);
+  Board board;
+  board_init(&board);
   Scene sc;
   int scene_ready = 0;                                            /* the scene needs the eyes' format: made once the session runs */
 
@@ -328,6 +358,10 @@ int main(int argc, char **argv) {
     if (fake) fake_hands(&xr, &th);
     Uint64 now = SDL_GetTicks();
     if (fake && recording_speech) xr.hand[HAND_RIGHT].primary = (now / 500) & 1;
+    if (fake && talking) {
+      xr.hand[HAND_LEFT].secondary = now - start > 2000 && now - start < 8000;
+      xr.hand[HAND_LEFT].primary = now - start > 30000;
+    }
 
     /* 7) with the synth locked: the hands and the screens' tick */
     SDL_LockMutex(lock);
@@ -339,6 +373,12 @@ int main(int argc, char **argv) {
       speech_update(&speech, &synth, xr.hand, (double)now);
       played[HAND_RIGHT].primary = played[HAND_RIGHT].secondary = 0;
     }
+    if (!recording_speech) board_update(&board, &desk, xr.hand);
+    if (talking) {                                                 /* the left B is the talk button, and A may be a yes */
+      talk_update(&talk, &desk, xr.hand, (double)now);
+      played[HAND_LEFT].secondary = 0;
+      if (talk_uses_a(&talk)) played[HAND_LEFT].primary = 0;
+    }
     controllers(played, &th, (double)now);
     lorenz_update(&lz, &synth, xr.hand, (double)now);
     cellular_update(&ca, &synth, xr.hand, (double)now);
@@ -349,8 +389,10 @@ int main(int argc, char **argv) {
     /* 8) without the lock: the FEZ picture, then the scene around it */
     if (recording_speech) { speech_write(&speech); speech_draw(&speech, pixels, PANEL_W, PANEL_H); }
     else { desk_draw(&desk); pad_desk_draw(&pad); }
+    if (!recording_speech) board_paint(&board, &desk, board_pixels);
+    if (talking) talk_draw(&talk, board_pixels, BOARD_W, BOARD_TEXT_H);   /* over the code, above the tiles */
     scene_begin(&sc);
-    scene_panel(&sc, v3(0, -0.10f, -1.0f), 1.40f, 1.40f * PANEL_H / PANEL_W, 0.15f);
+    place_panels(&sc, &board);
     theremin_draw(&th, &sc, xr.hand);
     lorenz_draw(&lz, &sc, (double)now);
     cellular_draw(&ca, &sc, desk.dev.ca_hist, desk.dev.ca_n, (double)now);
@@ -358,13 +400,13 @@ int main(int argc, char **argv) {
     rack_draw(&rack, &sc);
 
     SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(xr.gpu);
-    scene_upload(&sc, cb, pixels);
+    scene_upload(&sc, cb);
     if (draw) for (int i = 0; i < xr.neyes; i++) scene_draw(&sc, cb, xr.eye[i].color, xr.eye[i].depth, xr.eye[i].w, xr.eye[i].h, xr.eye[i].view, xr.eye[i].proj);
     if (win) {                                                      /* the mirror: the panel's picture, stretched to the window */
       SDL_GPUTexture *wt; Uint32 ww, wh;
       if (SDL_AcquireGPUSwapchainTexture(cb, win, &wt, &ww, &wh) && wt) {
         SDL_GPUBlitInfo bi = { 0 };
-        bi.source.texture = sc.panel; bi.source.w = PANEL_W; bi.source.h = PANEL_H;
+        bi.source.texture = sc.panel[0]; bi.source.w = PANEL_W; bi.source.h = PANEL_H;
         bi.destination.texture = wt; bi.destination.w = ww; bi.destination.h = wh;
         bi.load_op = SDL_GPU_LOADOP_DONT_CARE; bi.filter = SDL_GPU_FILTER_LINEAR;
         SDL_BlitGPUTexture(cb, &bi);
@@ -374,6 +416,8 @@ int main(int argc, char **argv) {
     xr_frame_end(&xr);                                              /* after the submit: the runtime takes the pictures as they are */
     for (int h = 0; h < 2; h++) xr_buzz(&xr, h, rack.buzz[h]);     /* the pulses the rack asked for this frame */
     if (recording_speech) xr_buzz(&xr, HAND_RIGHT, speech.buzz);
+    else for (int h = 0; h < 2; h++) xr_buzz(&xr, h, board.buzz[h]);
+    if (talking) { xr_buzz(&xr, HAND_LEFT, talk.buzz); talk_io(&talk); }
 
     double secs = (now - start) / 1000.0;
     if (shot && draw && secs >= (seconds > 0 ? seconds : 1.0)) {   /* with --seconds too, the shot is taken then */
@@ -388,7 +432,9 @@ int main(int argc, char **argv) {
   }
 
   if (audio) SDL_DestroyAudioStream(audio);
-  if (recording_speech) { speech_free(&speech); SDL_DestroyAudioStream(mic); }
+  if (recording_speech) speech_free(&speech);
+  if (talking) talk_free(&talk);
+  if (mic) SDL_DestroyAudioStream(mic);
   if (scene_ready) { SDL_WaitForGPUIdle(xr.gpu); scene_free(&sc); }
   if (win) { SDL_ReleaseWindowFromGPUDevice(xr.gpu, win); SDL_DestroyWindow(win); }
   xr_shutdown(&xr);

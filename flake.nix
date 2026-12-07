@@ -93,22 +93,60 @@
         [ $# -gt 0 ] && shift
         exec ${fez-xr pkgs}/bin/fez-xr --lines ${./blocks/speech.txt} --record "$set" "$@"
       '';
+
+      # Writing blocks by voice (blocks/README.md): the checker, and the helper that hears and writes, with all it needs: Python
+      # with Anthropic's SDK, whisper.cpp and its model, FEZ's manual. Only `nix run .#talk` has these; fez-xr itself does not.
+      fez-block = pkgs: pkgs.stdenv.mkDerivation {
+        pname = "fez-block"; version = "0";
+        src = ./.;
+        nativeBuildInputs = [ pkgs.pkg-config ];
+        buildInputs = [ (fez pkgs) ];
+        buildFlags = [ "blocks" ];
+        installPhase = "install -Dm755 build/fez-block $out/bin/fez-block";
+      };
+      python = pkgs: pkgs.python3.withPackages (ps: [ ps.anthropic ]);
+      whisper-model = pkgs: pkgs.fetchurl {
+        url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin";
+        hash = "sha256-oDd5yG3zMjB19eeWyyzlAp8A7Ihp7uP9+4l6/jbG0AI=";
+      };
+      helper = pkgs: pkgs.writeShellScriptBin "fez-xr-helper" ''
+        export PATH=${pkgs.lib.makeBinPath [ pkgs.whisper-cpp ]}:$PATH
+        export WHISPER_MODEL=${whisper-model pkgs} FEZ_MANUAL=${fez-src}/docs/manual.html FEZ_BLOCK=${fez-block pkgs}/bin/fez-block
+        exec ${python pkgs}/bin/python3 ${./blocks}/helper.py
+      '';
+      # `nix run .#talk`: the app, with blocks written by voice. Arguments go to fez-xr: `nix run .#talk -- --mic Valve`.
+      talk = pkgs: pkgs.writeShellScriptBin "fez-xr-talk" ''
+        exec ${fez-xr pkgs}/bin/fez-xr --talk ${helper pkgs}/bin/fez-xr-helper "$@"
+      '';
     in {
       packages = forAll (pkgs: {
         default = fez-xr pkgs;
         fez-xr = fez-xr pkgs;
         sim = sim pkgs;
+        helper = helper pkgs;
         sdl3xr = sdl3xr pkgs;
         fez = fez pkgs;
       });
 
-      # `nix flake check`: both builds, so FEZ's tests and ours
-      checks = forAll (pkgs: { fez = fez pkgs; fez-xr = fez-xr pkgs; });
+      # `nix flake check`: everything built, so FEZ's tests and ours
+      checks = forAll (pkgs: {
+        fez = fez pkgs;
+        fez-xr = fez-xr pkgs;
+        # the voice helper's own tests, and the block cases' checks against our reference blocks (no model is asked)
+        blocks = pkgs.runCommand "fez-xr-blocks-tests" { FEZ_BLOCK = "${fez-block pkgs}/bin/fez-block"; FEZ_MANUAL = "${fez-src}/docs/manual.html"; } ''
+          cd ${./blocks}
+          export PYTHONDONTWRITEBYTECODE=1
+          ${python pkgs}/bin/python3 test_helper.py
+          ${python pkgs}/bin/python3 eval.py --reference
+          touch $out
+        '';
+      });
 
       # `nix run`: the app on the active OpenXR runtime (start SteamVR first). `nix run .#sim`: on a simulated headset.
       apps = forAll (pkgs: {
         default = { type = "app"; program = "${fez-xr pkgs}/bin/fez-xr"; };
         sim = { type = "app"; program = "${sim pkgs}/bin/fez-xr-sim"; };
+        talk = { type = "app"; program = "${talk pkgs}/bin/fez-xr-talk"; };
         record = { type = "app"; program = "${record pkgs}/bin/fez-xr-record"; };
       });
 

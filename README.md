@@ -46,7 +46,28 @@ key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the 
 | A quick grip on the drum, not turned | run one generation (CASTEP), as Space does on the CELLULAR page |
 | A grip on a free jack of the rack | a new cable out of it, its other end in your hand: let go at a free jack it can go into to plug it in, anywhere else to drop it |
 | A grip on a plug, pulled away | unplug it (the route goes) and carry it to another jack |
+| A grip on a block's tile of the board | choose that block: the board shows its code, and FEZ's editor has it too |
+| A grip on a pulser's tile (P0 to P3) | that pulser runs the chosen block, or no longer does |
 | A trigger at a plug with a weight, hand moved left or right | the route's weight, until you let go of the trigger: right more, left less, from where the trigger was pulled (20 cm is 0 to either end, with a 5 mm detent at 0). The theremin does not hear a trigger the rack is using |
+
+**The block board** is straight ahead: the chosen block's code, the sixteen blocks as tiles along the bottom, marked as the
+grid over FEZ's editor is (amber chosen, magenta as it runs, red halted), and the four pulsers that can run it. FEZ's own
+screens are to your right, past the drum.
+
+**Blocks by voice**: `nix run github:nuketownada/fez-xr#talk` (with `-- --mic Valve` for a microphone other than the default).
+Say what the chosen block should do, see the new block beside the old one on the board, and say yes or no. Nothing plays
+until you say yes. It is all on the left hand:
+
+| Left hand, with `#talk` | What it does |
+| --- | --- |
+| Upper button (B; Touch: Y), held | listen while you say what the block should do ("only play every fourth time"); with a new block on show, say what to change in it |
+| Lower button (A; Touch: X), with a new block on show | yes: it takes the old one's place, and runs |
+| Upper button, a tap | no: drop the new block, or stop waiting for it. With nothing on show: offer the block as it was before the last yes |
+
+The upper button does not fire P3 then, and the lower one fires P2 except when it says yes. Your voice becomes words on this
+computer (whisper.cpp); the words, the block and FEZ's manual go to Anthropic's API, where Claude Haiku writes the block, so it
+needs a key: `ANTHROPIC_API_KEY`, or a profile from `ant auth login`. How well it works, and how that was tested, is in
+`blocks/README.md`. Without `#talk`, fez-xr opens no microphone and talks to nothing.
 
 **The Lorenz attractor** floats to your upper left: FEZ's Lorenz device drawn in three dimensions, the last dozen
 metres of its orbit as a trail fading up to cyan, the present as a gold point. It shows the registers the matrix reads
@@ -124,19 +145,22 @@ no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot af
 
     src/xr.c        OpenXR: the session, the eyes' swapchains, the frame loop, the controllers (actions and bindings for
                     Index, Touch and the plain profile) and their haptics
-    src/scene.c     drawing with SDL's GPU API: the FEZ picture on a panel, coloured boxes for the rest
+    src/scene.c     drawing with SDL's GPU API: the pictures on panels (FEZ's screens, the board), coloured boxes for the rest
     src/glide.c     any pitch and loudness from register writes, with a pull toward the STICKS scale
     src/theremin.c  the theremin's geometry, into the glide
     src/lorenz.c    the Lorenz attractor in the room, and taking hold of it
     src/cellular.c  the cellular automaton's drum, its rule tiles, and turning it
     src/scope_arc.c the output waveform on a half circle around you, as FEZ's SCOPE tab draws it
     src/rack.c      the patch rack: FEZ's modulation matrix as cables, plugging them, setting their weights, and the hands' pulses
+    src/board.c     the block board: choosing a block, and the pulsers that run it
+    src/talk.c      `--talk`: blocks by voice, the buttons, the two blocks side by side, and the helper (blocks/helper.py)
+    src/text.c      text in rows, for the pages drawn on the panels
     src/speech.c    `--record`: recording speech while FEZ plays, to test speech recognition with (blocks/README.md)
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
-    test/           the glide's, the theremin's, the Lorenz view's, the drum's, the scope arc's, the rack's and the speech recorder's tests (FEZ's own run when the flake builds it)
+    test/           the glide's, the theremin's, the Lorenz view's, the drum's, the scope arc's, the rack's, the board's, the speech recorder's and the voice's tests (FEZ's own run when the flake builds it)
     tools/sim.sh    Monado with no headset, for tests
-    blocks/         the test bench for writing blocks by voice: can a small model write FEZ blocks? (blocks/README.md)
+    blocks/         blocks by voice: the helper that hears and writes them, and the test bench for it (blocks/README.md)
 
 **Which FEZ**: `flake.lock` pins a commit of github.com/jonphilpott/fez. `nix flake update fez-src` moves it to Jon's
 latest. To try a FEZ change you have not pushed, `nix develop --override-input fez-src path:../fez` builds against a
@@ -155,8 +179,7 @@ builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments 
   CELLULAR's CADENS, SEQUENCER, TURING, KEYBOARD); a readout of each destination's value.
 - Pulses in the hands for the Lorenz cube and the drum, as the rack has.
 - Strikes timed by deceleration, the trombone.
-- Writing blocks by voice: say what a block should do, see it, say yes. The test bench for the model that writes them
-  is in `blocks/`; the speech recognition (local) and the headset side come after.
+- Turning pulsers on and off, and setting their rates, from the board; running a block once.
 - A standalone headset build (Quest, Frame). The code is portable C and OpenXR; the packaging is the work.
 
 Co-authored by Ada and Joshua Perry.

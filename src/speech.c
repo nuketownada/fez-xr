@@ -4,6 +4,7 @@
 #include "tables.h"
 #include "gfx.h"
 #include "palette.h"
+#include "text.h"
 
 #define FRAME_BYTES (2 * (int)sizeof(float))      /* a stereo frame in the streams */
 
@@ -173,21 +174,6 @@ void speech_free(Speech *sp) {
 
 /* ---------------------------------------------------------------- the panel */
 
-/* Text in rows no wider than `width` pixels, broken at spaces. */
-static void wrapped(Canvas *c, int x, int y, int width, const char *s, int scale, uint32_t colour) {
-  int most = width / (GFX_CELL_W * scale);                         /* characters in a row */
-  while (*s) {
-    int n = (int)strlen(s);
-    if (n > most) { n = most; while (n > 0 && s[n] != ' ') n--; if (n == 0) n = most; }
-    char row[128];
-    snprintf(row, sizeof row, "%.*s", n, s);
-    gfx_text(c, x, y, row, scale, colour);
-    y += GFX_CELL_H * scale;
-    s += n;
-    while (*s == ' ') s++;
-  }
-}
-
 void speech_draw(const Speech *sp, uint32_t *pixels, int w, int h) {
   Canvas c = { pixels, w, h, 0, 0, w, h };
   char top[96], big[600] = "";
@@ -225,7 +211,7 @@ void speech_draw(const Speech *sp, uint32_t *pixels, int w, int h) {
     snprintf(count, sizeof count, "%d OF %d", sp->at < sp->nlines ? sp->at + 1 : sp->nlines, sp->nlines);
     gfx_text(&c, 40, 75, count, 3, gfx_colour(COL_DIM));
   }
-  wrapped(&c, 40, 130, w - 80, big, 6, gfx_colour(ink));
+  text_wrapped(&c, 40, 130, w - 80, big, 6, gfx_colour(ink));
   gfx_text(&c, 40, h - 130, keys, 4, gfx_colour(COL_AMB));
 
   /* the microphone's level, and whether it is being kept (it is, between the lines too) */

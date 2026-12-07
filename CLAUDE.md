@@ -81,7 +81,7 @@ decides something, note it with the date and who, as FEZ's CLAUDE.md does: "(Jos
 - The cellular drum: cell TAP faces you, TAP+1 is to its right (FEZ's page draws cell 0 at the left, and its rule calls
   cell i - 1 the left neighbour), so tile k shows rule bit 7 - k, Wolfram's numbering as printed.
 - Distances in the room are metres in OpenXR's local space, the origin where the head started, -Z ahead, +Y up.
-- A swidget (spatial widget) is a device as a thing in the room you take hold of: the Lorenz cube, the drum.
+- A swidget (spatial widget) is a device as a thing in the room you take hold of: the Lorenz cube, the drum, the block board.
 - The patch rack (rack.c) is the matrix's only UI in the room, rather than wiring between swidgets, which would be a
   rat's nest; fan-in through a MIX and fan-out through a MULT, one cable per jack, rather than stacking plugs; the
   weight set by turning the plug; pulses in the hands (Josh, 6 Dec 2026). After trying it, Josh found the dead zone far
@@ -96,8 +96,11 @@ decides something, note it with the date and who, as FEZ's CLAUDE.md does: "(Jos
   jacks come from FEZ's tables (REG_GROUPS, SRC_TABLE, PARAM_TABLE); the faceplate is a picture drawn with FEZ's gfx.c,
   and a jack's place in the room comes from its place on the picture (`face_point`). Fixed for now; a drawer of
   modules next.
-- Writing blocks by voice is an experiment (`blocks/`, not part of fez-xr yet): the player says what they want to
-  hear, never the code word by word, and speech becomes text on this machine (a local model such as whisper.cpp),
-  never through a hosted service (Josh, 6 Dec 2026). A model (Haiku first) writes the block from FEZ's manual, and FEZ
-  itself checks it (`build/fez-block`) before anyone hears it. Its Python and Anthropic's SDK live only in
-  `nix develop .#blocks`, not in fez-xr's build.
+- The block board (board.c) is ahead and FEZ's own screens are at the right, past the drum, since the things in the room are
+  slowly replacing them; choosing a block must not need the keyboard (Josh, 6 Dec 2026). There is one chosen block, the
+  editor's (`desk.ed.blk`): the board changes it with the editor's own key, and the voice writes that one.
+- Blocks by voice (`--talk`, talk.c): the player says what they want to hear, never the code word by word, and speech becomes
+  text on this machine, never through a hosted service (Josh, 6 Dec 2026). fez-xr's C has no speech recognition, network or key:
+  a helper (`blocks/helper.py`) does that, over pipes, and only `nix run .#talk` brings it, Python and Whisper. FEZ checks a
+  block twice (the helper runs it with `fez-block`, talk.c compiles it again), and nothing reaches the synth until the player
+  says yes. It is on the left hand so that the right goes on playing.

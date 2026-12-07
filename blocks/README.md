@@ -1,4 +1,4 @@
-# Writing blocks by voice: the test bench
+# Writing blocks by voice: the helper, and the test bench
 
 An experiment (Josh and Ada, 6 Dec 2026): in the headset, the player says what they want a block to do ("play a random
 note from C minor every fourth time"), a small, cheap model writes the block, FEZ checks it, and the player sees it and
@@ -6,9 +6,11 @@ says yes before it plays. The player says what they want to hear, never the code
 Speech will be turned into text on this machine, by a local model such as whisper.cpp, never by a hosted service
 (Josh, 6 Dec 2026). Only the text, the block and FEZ's manual go to the model that writes the block.
 
-The part that decides whether the idea works is whether the model writes good blocks, so that comes first, here, with
-typed requests: no headset, no microphone. Nothing here is part of fez-xr yet.
+`nix run .#talk` is the whole thing, in the headset: src/talk.h says how it works there. This directory has the helper it
+runs, and the test bench that came first, to find out whether a small model writes good blocks and whether it can be heard.
 
+    helper.py       what fez-xr runs: sound in, Whisper, the block writer, a block out (test_helper.py tests it)
+    prompt.py       FEZ's words, told to Whisper before it listens
     fez_block.c     build/fez-block: compiles a block with FEZ's own compiler, runs it 64 times on a quiet synth, and
                     reports what it wrote, run by run (or FEZ's error) as one line of JSON
     blockwriter.py  one request: FEZ's manual, the block now and the request to the model; its block to fez-block; if
@@ -58,6 +60,8 @@ Fourteen cases, three times each, typed, not spoken:
   copied them.
 - The second report says 40. One arpeggio it calls wrong was right: it played through FEZ's step sequencer, which
   `fez-block` did not see then. The table has the score with that mended (all three rows were scored again).
+- Less thinking is no quicker: at low effort Haiku took 4.9 s and had 39 of 42 (`results/2026-12-06-2247.md`), so it stays at
+  medium.
 - Haiku's wrong ones: once in each run, "fairly strongly" became an LFO weight of -8000, where the check wants -12000
   or beyond (a matter of taste); and in the first run, an arpeggio that set the sequencer to be clocked by pulser 0,
   whichever pulser runs the block, with C3 twice in a row where it comes round.
@@ -104,3 +108,4 @@ Josh's voice at the microphone. The raw microphone went straight to Whisper, wit
 - **Louder** (`--louder`, a pretence: FEZ as the microphone heard it, turned up and added to the quiet set): base.en held at
   about 3% up to 18 dB louder. At 24 dB rhythm broke (12.8%, 4 lines perfect) and drone still held (2.9%).
 - So echo cancelling is not needed at this level. It is one voice in one room, with no audience and no other players.
+- Those times are for many lines in one go, on a busy computer. Alone, on 8 threads, base.en takes 0.7 to 1.1 s a line.

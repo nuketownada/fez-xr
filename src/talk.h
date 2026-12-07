@@ -1,0 +1,83 @@
+/* Writing blocks by voice (fez-xr --talk): hold a button, say what the block should do, see the block that comes back
+   beside the one there now, and say yes or no. Nothing plays until you say yes.
+
+   The block is the one chosen on the block board (board.h), which is FEZ's editor's too. It is all on the left hand, so the right goes on playing:
+     upper button (B, Touch's Y), held    listen, until it is let go; with a new block on show, say what to change in it
+     upper button, a tap                  no: drop the new block (or stop waiting for one). With nothing on show: offer the
+                                          block there was before the last yes
+     lower button (A, Touch's X)          yes: the new block on show takes the old one's place, and runs
+   The upper button no longer fires pulser 3, and the lower one fires pulser 2 except when it says yes. A block that has
+   only just come up does not take the lower button for TALK_GUARD_MS, so a pulser you were about to fire is not a yes to
+   something you have not read.
+
+   Hearing the words and writing the block are done by another program, the helper (blocks/helper.py), so that this one
+   needs no speech recognition, network or key. The two talk over pipes. Each message is a line with numbers in it, then
+   as many bytes as the line says:
+     to the helper     ask ID BLOCK N M     then N bytes of the block's text and M of sound (16 kHz, one channel, 16 bit)
+     from the helper   heard ID N           then the words
+                       block ID N M         then what it did, in a sentence (N), and the new block (M)
+                       error ID N           then what went wrong, for the player to read (ID 0: not about one request)
+   ID counts up with each request, so an answer to one that was given up is known and dropped.
+
+   The microphone is open all the while, so that the first word is not lost while it starts, but only the last quarter
+   second is kept, unless the button is held. */
+#ifndef FEZXR_TALK_H
+#define FEZXR_TALK_H
+
+#include <SDL3/SDL.h>
+#include <stdint.h>
+#include "desk.h"
+#include "xr.h"
+
+#define TALK_RATE      16000            /* the sound the helper takes: Whisper's rate */
+#define TALK_BYTES_SEC (TALK_RATE * 2)  /* 16 bit, one channel */
+#define TALK_MAX_SOUND (30 * TALK_BYTES_SEC)
+#define TALK_TAP_MS    300              /* let go sooner than this, it was a tap */
+#define TALK_TAIL_MS   200              /* go on listening this long after the button is let go: the end of the last word */
+#define TALK_GUARD_MS  500
+#define TALK_TEXT      600              /* the longest sentence kept */
+
+enum { TALK_IDLE, TALK_WAIT, TALK_SHOW };   /* nothing going on; the helper is at work; a new block is on show */
+
+typedef struct {
+  int state;                            /* TALK_IDLE ... */
+  int listening;                        /* the button is held (or was, until a moment ago) */
+  int tail;                             /* ... it has been let go: listen until `tail_until`, then ask */
+  double down_at, tail_until;
+  double since;                         /* when the state began */
+  double now;                           /* the time at the last update, for drawing */
+  int blk;                              /* the block asked about */
+  char base[BLOCK_SRC_MAX];             /* its text when it was asked about: if it is something else now, the answer no longer fits */
+  char fresh[BLOCK_SRC_MAX];            /* the new block on show */
+  char heard[TALK_TEXT], summary[TALK_TEXT];
+  char note[TALK_TEXT]; double note_until;   /* something to tell the player for a few seconds */
+  int can_undo, undo_blk;               /* the last yes: what it put in, and what was there before */
+  char undo_old[BLOCK_SRC_MAX], undo_new[BLOCK_SRC_MAX];
+  int was_a, was_b;
+  int a_taken;                          /* the lower button said yes and is still down: it is not a pulser's press */
+  SDL_AudioStream *mic;                 /* 16 kHz, one channel, 16 bit: the device fills it */
+  unsigned char sound[TALK_MAX_SOUND]; int nsound;
+  float level;                          /* the microphone's level while listening, for the meter */
+  SDL_Process *helper;                  /* NULL in the tests, which read `out` and call talk_receive themselves */
+  int id;                               /* the last request's number */
+  unsigned char out[64 + BLOCK_SRC_MAX + TALK_MAX_SOUND]; int nout, sent;   /* a message on its way to the helper */
+  char in[4096]; int nin;               /* what has come from it and is not a whole message yet */
+  XrBuzz buzz;                          /* this frame's pulse for the left hand */
+} Talk;
+
+/* `mic` gives TALK_RATE, one channel, 16 bit, and stays the caller's. `helper` is the program to run (NULL: none, for the
+   tests). 0 on success; otherwise -1, and the reason is logged. */
+int  talk_init(Talk *t, const char *helper, SDL_AudioStream *mic);
+/* Each frame, with the synth locked: the left hand's buttons. */
+void talk_update(Talk *t, Desk *d, const XrHand hands[2], double now_ms);
+/* The lower button belongs to this, not to its pulser. (The upper one always does.) */
+int  talk_uses_a(const Talk *t);
+/* Each frame, without the lock: the microphone and the pipes. */
+void talk_io(Talk *t);
+/* Bytes from the helper. */
+void talk_receive(Talk *t, const char *bytes, int n);
+/* Draw over a w x h picture, the block board's code: a strip along the bottom, or the two blocks side by side. Nothing when nothing is going on. */
+void talk_draw(const Talk *t, uint32_t *pixels, int w, int h);
+void talk_free(Talk *t);
+
+#endif

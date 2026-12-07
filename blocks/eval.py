@@ -63,6 +63,7 @@ def main():
     ap = argparse.ArgumentParser(description="Score models at writing FEZ blocks.")
     ap.add_argument("--models", default="claude-haiku-5-5,claude-sonnet-5-5")
     ap.add_argument("--trials", type=int, default=1, help="times to run each case (a model does not answer the same way twice)")
+    ap.add_argument("--effort", default=blockwriter.DEFAULT_EFFORT, help="how hard the model thinks: low, medium, high")
     ap.add_argument("--retries", type=int, default=1)
     ap.add_argument("--only", help="case names, separated by commas")
     ap.add_argument("--reference", action="store_true", help="check the checks against our reference blocks; no model")
@@ -88,7 +89,7 @@ def main():
         for case in cases:
             for t in range(a.trials):
                 r = blockwriter.write_block(client, case["request"], case.get("block", ""), case.get("setup"),
-                                            model, a.retries, manual)
+                                            model, a.retries, manual, a.effort)
                 verdict, why = judge(case, r["source"])
                 # right first time, right after FEZ's complaint, or wrong
                 score = ("first" if r["attempts"] == 1 else "retry") if verdict == "ok" else "wrong"
@@ -113,7 +114,7 @@ def main():
     stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
     path = os.path.join(a.report, f"{stamp}.md")
     with open(path, "w") as f:
-        f.write(f"# Block writing, {stamp}\n\n{len(cases)} cases, {a.trials} trial(s) each, {a.retries} retry.{' Requests as heard: ' + os.path.basename(a.heard) if a.heard else ''}\n\n")
+        f.write(f"# Block writing, {stamp}\n\n{len(cases)} cases, {a.trials} trial(s) each, {a.retries} retry, {a.effort} effort.{' Requests as heard: ' + os.path.basename(a.heard) if a.heard else ''}\n\n")
         f.write("\n".join(summary) + "\n\n" + "\n".join(lines))
     print(f"\nreport: {os.path.relpath(path)}")
     return 0
