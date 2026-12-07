@@ -17,6 +17,7 @@ typed requests: no headset, no microphone. Nothing here is part of fez-xr yet.
                     and a reference block of ours that passes it
     eval.py         every case through a model, scored, with a report of every block in results/
     speech.txt      the same fourteen requests as a person would say them, to read aloud (`fez-xr --record`, below)
+    transcribe.py   what was recorded through whisper.cpp, on this machine, scored against the lines
 
 ## Running it
 
@@ -80,3 +81,26 @@ talking, for an echo canceller to learn how FEZ sounds in the room.
 while nobody talks. Each set is `mic.wav`, `fez.wav` (exactly what FEZ played, straight from the synth) and `lines.tsv`
 (where each line is in both), in `fez-speech/` and the date and time, under the directory it was run in. They are
 someone's voice and this repository is public, so they are never committed (`.gitignore` has them).
+
+## How well it is heard (6 Dec 2026)
+
+Josh read the fourteen lines on the headset's microphone with FEZ on overhead speakers. FEZ alone was about 10 dB under
+Josh's voice at the microphone. The raw microphone went straight to Whisper, with no echo cancelling:
+
+    python3 blocks/transcribe.py fez-speech/... --models tiny.en,base.en,small.en --out heard.json
+    python3 blocks/eval.py --models claude-haiku-5-5 --heard heard.json:base.en:drone     # on to the block writer
+
+| word errors (lines perfect, of 14) | quiet | rhythm | drone | a line, on the CPU |
+|---|---|---|---|---|
+| tiny.en | 0.6% (13) | 0.6% (13) | 2.3% (11) | about 1 s |
+| base.en | 2.3% (12) | 0.6% (13) | 1.7% (12) | about 2 s |
+| small.en | 0.0% (14) | 0.6% (13) | 0.6% (13) | about 5 s |
+
+- **From voice to block:** Haiku, given what base.en heard, wrote the right block for all 14 lines in rhythm and all 14 in
+  drone, first time.
+- Some of the errors may be the reading, not the hearing: all three models heard "somewhere around between" in drone.
+- Those have FEZ's words in Whisper's prompt, and many are in the lines too. Without it (`--no-prompt`), base.en had 0.6%,
+  1.2% and 1.7%; what suffered was names: "Lorenz" became "Lawrence", and with tiny.en "automaton" became "Tomaton".
+- **Louder** (`--louder`, a pretence: FEZ as the microphone heard it, turned up and added to the quiet set): base.en held at
+  about 3% up to 18 dB louder. At 24 dB rhythm broke (12.8%, 4 lines perfect) and drone still held (2.9%).
+- So echo cancelling is not needed at this level. It is one voice in one room, with no audience and no other players.

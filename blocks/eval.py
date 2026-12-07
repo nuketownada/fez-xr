@@ -16,6 +16,7 @@ the API reports, at the list prices below).
 
 import argparse
 import datetime
+import json
 import os
 import sys
 
@@ -65,11 +66,18 @@ def main():
     ap.add_argument("--retries", type=int, default=1)
     ap.add_argument("--only", help="case names, separated by commas")
     ap.add_argument("--reference", action="store_true", help="check the checks against our reference blocks; no model")
+    ap.add_argument("--heard", metavar="FILE:MODEL:SET", help="instead of the typed requests, what Whisper heard: a file from "
+                    "transcribe.py --out, the Whisper model and the set, such as heard.json:small.en:drone")
     ap.add_argument("--report", default=os.path.join(HERE, "results"), help="directory for the report")
     a = ap.parse_args()
     cases = [c for c in CASES if not a.only or c["name"] in a.only.split(",")]
     if a.reference:
         return run_reference(cases)
+
+    if a.heard:
+        path, whisper, which = a.heard.rsplit(":", 2)
+        heard = json.load(open(path))[whisper][which]
+        cases = [dict(c, request=heard[c["name"]]) for c in cases if c["name"] in heard]
 
     import anthropic
     client = anthropic.Anthropic()
@@ -105,7 +113,7 @@ def main():
     stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
     path = os.path.join(a.report, f"{stamp}.md")
     with open(path, "w") as f:
-        f.write(f"# Block writing, {stamp}\n\n{len(cases)} cases, {a.trials} trial(s) each, {a.retries} retry.\n\n")
+        f.write(f"# Block writing, {stamp}\n\n{len(cases)} cases, {a.trials} trial(s) each, {a.retries} retry.{' Requests as heard: ' + os.path.basename(a.heard) if a.heard else ''}\n\n")
         f.write("\n".join(summary) + "\n\n" + "\n".join(lines))
     print(f"\nreport: {os.path.relpath(path)}")
     return 0

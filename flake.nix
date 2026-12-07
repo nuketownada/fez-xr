@@ -128,7 +128,11 @@
         # `nix develop .#blocks`: the experiment in writing blocks by voice (blocks/README.md). Python with Anthropic's SDK
         # for blockwriter.py, FEZ for the checker, and FEZ's manual, which the model is given to learn the language from.
         blocks = pkgs.mkShell {
-          packages = [ pkgs.gnumake pkgs.pkg-config (pkgs.python3.withPackages (ps: [ ps.anthropic ])) ];
+          packages = [
+            pkgs.gnumake pkgs.pkg-config
+            (pkgs.python3.withPackages (ps: [ ps.anthropic ps.numpy ps.scipy ]))
+            pkgs.whisper-cpp            # whisper-cli: speech recognition on this machine, for transcribe.py
+          ];
           buildInputs = [ (fez pkgs) ];
           FEZ_MANUAL = "${fez-src}/docs/manual.html";
         };
