@@ -131,9 +131,10 @@ no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot af
     src/cellular.c  the cellular automaton's drum, its rule tiles, and turning it
     src/scope_arc.c the output waveform on a half circle around you, as FEZ's SCOPE tab draws it
     src/rack.c      the patch rack: FEZ's modulation matrix as cables, plugging them, setting their weights, and the hands' pulses
+    src/speech.c    `--record`: recording speech while FEZ plays, to test speech recognition with (blocks/README.md)
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the two shaders (GLSL, compiled to SPIR-V by the Makefile)
-    test/           the glide's, the theremin's, the Lorenz view's, the drum's, the scope arc's and the rack's tests (FEZ's own run when the flake builds it)
+    test/           the glide's, the theremin's, the Lorenz view's, the drum's, the scope arc's, the rack's and the speech recorder's tests (FEZ's own run when the flake builds it)
     tools/sim.sh    Monado with no headset, for tests
     blocks/         the test bench for writing blocks by voice: can a small model write FEZ blocks? (blocks/README.md)
 

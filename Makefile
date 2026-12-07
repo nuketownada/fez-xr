@@ -6,7 +6,7 @@
 #   make run        run it on the active OpenXR runtime (SteamVR with the Index: start SteamVR first)
 #   make sim        run it on Monado's simulated headset, with no headset and no screen; saves sim-left-eye.ppm
 #   make blocks     build/fez-block, the block checker for writing blocks by voice (see blocks/README.md)
-#   make test       our tests (test/: the glide, the theremin, the Lorenz view, the cellular drum, the scope arc and the patch rack); FEZ's own run when the flake builds it
+#   make test       our tests (test/: the glide, the theremin, the Lorenz view, the cellular drum, the scope arc, the patch rack and the speech recorder); FEZ's own run when the flake builds it
 
 CC      ?= cc
 # -Wno-missing-field-initializers: OpenXR's own style is `XrFoo info = { XR_TYPE_FOO };`, the type set and the rest zero
@@ -38,13 +38,14 @@ sim: fez-xr
 	./tools/sim.sh ./fez-xr --shot sim-left-eye.ppm
 
 # ours, against a real FEZ synth (no headset or GPU needed)
-test: build/test_glide build/test_theremin build/test_lorenz build/test_cellular build/test_scope_arc build/test_rack
+test: build/test_glide build/test_theremin build/test_lorenz build/test_cellular build/test_scope_arc build/test_rack build/test_speech
 	./build/test_glide
 	./build/test_theremin
 	./build/test_lorenz
 	./build/test_cellular
 	./build/test_scope_arc
 	./build/test_rack
+	./build/test_speech
 
 build/test_glide: test/test_glide.c src/glide.c src/glide.h
 	@mkdir -p build
@@ -70,6 +71,10 @@ build/test_scope_arc: test/test_scope_arc.c src/scope_arc.c src/scope_arc.h src/
 build/test_rack: test/test_rack.c src/rack.c src/rack.h src/scene.c src/scene.h $(SHADERS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc -Ibuild $(XCFLAGS) src/rack.c src/scene.c test/test_rack.c -o $@ $(FEZ_LIBS) $(XLIBS)
+
+build/test_speech: test/test_speech.c src/speech.c src/speech.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(FEZ_CFLAGS) -Isrc $(XCFLAGS) src/speech.c test/test_speech.c -o $@ $(FEZ_LIBS) $(XLIBS)
 
 clean:
 	rm -rf fez-xr build sim-left-eye.ppm

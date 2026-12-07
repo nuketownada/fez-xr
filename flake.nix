@@ -86,11 +86,12 @@
         exec bash ${./tools/sim.sh} ${fez-xr pkgs}/bin/fez-xr "$@"
       '';
 
-      # `nix run .#record -- loud`: record the lines in blocks/speech.txt, for testing speech recognition (blocks/README.md).
+      # `nix run .#record`: record the lines in blocks/speech.txt in the headset while FEZ plays (src/speech.h). One set only:
+      # `nix run .#record -- drone`. Arguments after the set go to fez-xr: `nix run .#record -- all --mic Valve`.
       record = pkgs: pkgs.writeShellScriptBin "fez-xr-record" ''
-        export PATH=${pkgs.lib.makeBinPath [ pkgs.pipewire pkgs.coreutils ]}:$PATH
-        export SPEECH_LINES=${./blocks/speech.txt}
-        exec ${pkgs.bash}/bin/bash ${./blocks/record.sh} "$@"
+        set=''${1:-all}
+        [ $# -gt 0 ] && shift
+        exec ${fez-xr pkgs}/bin/fez-xr --lines ${./blocks/speech.txt} --record "$set" "$@"
       '';
     in {
       packages = forAll (pkgs: {

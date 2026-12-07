@@ -13,8 +13,11 @@
      --shot FILE     after the first second (or after --seconds), save the left eye's view as a PPM picture, then quit
      --look X,Y,Z    ... with the eye turned to look at that point of the room (metres; the Lorenz cube is at -1,0.15,-0.7,
                      the patch rack at 0,-0.62,-0.65)
+     --record SET    record speech while FEZ plays, instead of showing FEZ's screens (speech.h): all, quiet, rhythm or drone
+     --lines FILE    ... the lines to read (default blocks/speech.txt)
+     --mic NAME      ... the microphone whose name has NAME in it (default: the computer's default input)
    FEZXR_FAKE_HANDS=1 holds two pretend controllers in place (the right one near the antenna, its trigger down, the
-   left one over the loop), for testing the theremin with no controllers. */
+   left one over the loop), for testing the theremin with no controllers. With --record they press A once a second. */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <stdio.h>
@@ -29,12 +32,15 @@
 #include "cellular.h"
 #include "scope_arc.h"
 #include "rack.h"
+#include "speech.h"
 
 #define PANEL_W 1024              /* the FEZ picture: the desktop's home size, the Raspberry Pi LCD's */
 #define PANEL_H 600
 #define AUDIO_CHUNK 256           /* frames rendered per lock in the audio callback */
 
 static FezSynth synth;
+static Speech speech;
+static int recording_speech;       /* --record */
 static Desk desk;
 static Pad pad;
 static SDL_Mutex *lock;
@@ -67,11 +73,36 @@ static void SDLCALL audio_cb(void *ud, SDL_AudioStream *stream, int additional, 
       if (a > peak) peak = a;
     }
     scope_head += (unsigned)n;
+    if (recording_speech) speech_fez(&speech, buf, n);
     SDL_UnlockMutex(lock);
     SDL_PutAudioStreamData(stream, buf, n * 2 * (int)sizeof(float));
     frames -= n;
   }
   out_peak = peak;
+}
+
+/* Open the microphone for --record: the first whose name has `name` in it, or the default one. It starts at once. */
+static SDL_AudioStream *open_mic(const char *name) {
+  SDL_AudioDeviceID id = SDL_AUDIO_DEVICE_DEFAULT_RECORDING;
+  if (name) {
+    int n = 0;
+    SDL_AudioDeviceID *all = SDL_GetAudioRecordingDevices(&n);
+    for (int i = 0; i < n; i++) {
+      const char *called = SDL_GetAudioDeviceName(all[i]);
+      SDL_Log("record: microphone: %s", called ? called : "(no name)");
+      if (id == SDL_AUDIO_DEVICE_DEFAULT_RECORDING && called && SDL_strcasestr(called, name)) id = all[i];
+    }
+    SDL_free(all);
+    if (id == SDL_AUDIO_DEVICE_DEFAULT_RECORDING) { SDL_Log("record: no microphone has \"%s\" in its name", name); return NULL; }
+  }
+  SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, FEZ_SAMPLE_RATE }, device;
+  SDL_AudioStream *mic = SDL_OpenAudioDeviceStream(id, &spec, NULL, NULL);   /* no callback: speech_write takes what has come */
+  if (!mic) { SDL_Log("record: no microphone: %s", SDL_GetError()); return NULL; }
+  const char *called = SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(mic));
+  if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(mic), &device, NULL))
+    SDL_Log("record: using %s, %d channel(s) at %d Hz", called ? called : "the default microphone", device.channels, device.freq);
+  SDL_ResumeAudioStreamDevice(mic);
+  return mic;
 }
 
 /* ---------------------------------------------------------------- the keyboard (the mirror window), as the desktop's main.c */
@@ -192,12 +223,15 @@ static int save_shot(Xr *xr, Scene *sc, const char *path, const V3 *look) {
 /* ---------------------------------------------------------------- start up, and the frame loop */
 
 int main(int argc, char **argv) {
-  const char *patch = NULL, *shot = NULL;
+  const char *patch = NULL, *shot = NULL, *record = NULL, *lines = "blocks/speech.txt", *mic_name = NULL;
   double seconds = 0;
   V3 look; int has_look = 0;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
     else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
+    else if (!strcmp(argv[i], "--record") && i + 1 < argc) record = argv[++i];
+    else if (!strcmp(argv[i], "--lines") && i + 1 < argc) lines = argv[++i];
+    else if (!strcmp(argv[i], "--mic") && i + 1 < argc) mic_name = argv[++i];
     else if (!strcmp(argv[i], "--look") && i + 1 < argc) has_look = sscanf(argv[++i], "%f,%f,%f", &look.x, &look.y, &look.z) == 3;
     else if (argv[i][0] != '-') patch = argv[i];
   }
@@ -219,6 +253,20 @@ int main(int argc, char **argv) {
     desk_patches_refresh(&desk);
   }
   if (patch) desk_patches_load_path(&desk, patch);
+
+  /* --record: the microphone, and the first set's patch. Each go has a directory of its own, named for the time. */
+  SDL_AudioStream *mic = NULL;
+  if (record) {
+    char dir[64];
+    SDL_Time t; SDL_DateTime d;
+    SDL_GetCurrentTime(&t);
+    SDL_TimeToDateTime(t, &d, true);
+    snprintf(dir, sizeof dir, "fez-speech/%04d-%02d-%02d-%02d%02d%02d", d.year, d.month, d.day, d.hour, d.minute, d.second);
+    mic = open_mic(mic_name);
+    if (!mic || speech_init(&speech, record, lines, dir, mic) != 0) { SDL_Quit(); return 1; }
+    speech_begin(&speech, &synth);
+    recording_speech = 1;
+  }
 
   /* 2) OpenXR, then the scene drawn in it */
   Xr xr;
@@ -279,6 +327,7 @@ int main(int argc, char **argv) {
     int draw = xr_frame_begin(&xr);
     if (fake) fake_hands(&xr, &th);
     Uint64 now = SDL_GetTicks();
+    if (fake && recording_speech) xr.hand[HAND_RIGHT].primary = (now / 500) & 1;
 
     /* 7) with the synth locked: the hands and the screens' tick */
     SDL_LockMutex(lock);
@@ -286,6 +335,10 @@ int main(int argc, char **argv) {
     rack_update(&rack, &synth, xr.hand, (double)now);
     XrHand played[2] = { xr.hand[0], xr.hand[1] };                /* a trigger setting a weight on the rack is not the theremin's */
     for (int h = 0; h < 2; h++) if (rack_uses_trigger(&rack, h)) played[h].trigger = 0;
+    if (recording_speech) {                                        /* the right A and B run the recording, not pulsers */
+      speech_update(&speech, &synth, xr.hand, (double)now);
+      played[HAND_RIGHT].primary = played[HAND_RIGHT].secondary = 0;
+    }
     controllers(played, &th, (double)now);
     lorenz_update(&lz, &synth, xr.hand, (double)now);
     cellular_update(&ca, &synth, xr.hand, (double)now);
@@ -294,8 +347,8 @@ int main(int argc, char **argv) {
     last = now;
 
     /* 8) without the lock: the FEZ picture, then the scene around it */
-    desk_draw(&desk);
-    pad_desk_draw(&pad);
+    if (recording_speech) { speech_write(&speech); speech_draw(&speech, pixels, PANEL_W, PANEL_H); }
+    else { desk_draw(&desk); pad_desk_draw(&pad); }
     scene_begin(&sc);
     scene_panel(&sc, v3(0, -0.10f, -1.0f), 1.40f, 1.40f * PANEL_H / PANEL_W, 0.15f);
     theremin_draw(&th, &sc, xr.hand);
@@ -318,8 +371,9 @@ int main(int argc, char **argv) {
       }
     }
     SDL_SubmitGPUCommandBuffer(cb);
-    xr_frame_end(&xr);
-    for (int h = 0; h < 2; h++) xr_buzz(&xr, h, rack.buzz[h]);     /* the pulses the rack asked for this frame */                                              /* after the submit: the runtime takes the pictures as they are */
+    xr_frame_end(&xr);                                              /* after the submit: the runtime takes the pictures as they are */
+    for (int h = 0; h < 2; h++) xr_buzz(&xr, h, rack.buzz[h]);     /* the pulses the rack asked for this frame */
+    if (recording_speech) xr_buzz(&xr, HAND_RIGHT, speech.buzz);
 
     double secs = (now - start) / 1000.0;
     if (shot && draw && secs >= (seconds > 0 ? seconds : 1.0)) {   /* with --seconds too, the shot is taken then */
@@ -334,6 +388,7 @@ int main(int argc, char **argv) {
   }
 
   if (audio) SDL_DestroyAudioStream(audio);
+  if (recording_speech) { speech_free(&speech); SDL_DestroyAudioStream(mic); }
   if (scene_ready) { SDL_WaitForGPUIdle(xr.gpu); scene_free(&sc); }
   if (win) { SDL_ReleaseWindowFromGPUDevice(xr.gpu, win); SDL_DestroyWindow(win); }
   xr_shutdown(&xr);

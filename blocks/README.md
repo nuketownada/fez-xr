@@ -16,8 +16,7 @@ typed requests: no headset, no microphone. Nothing here is part of fez-xr yet.
     cases.py        fourteen requests, each with a check of what the block does when it runs (not how it is written),
                     and a reference block of ours that passes it
     eval.py         every case through a model, scored, with a report of every block in results/
-    speech.txt      the same fourteen requests as a person would say them, to read aloud
-    record.sh       records them, with what FEZ is playing alongside
+    speech.txt      the same fourteen requests as a person would say them, to read aloud (`fez-xr --record`, below)
 
 ## Running it
 
@@ -65,10 +64,19 @@ Fourteen cases, three times each, typed, not spoken:
 ## Recording speech
 
 In a performance FEZ plays loudly into the room (Josh, 6 Dec 2026), so speech recognition has to work through it:
-turning FEZ down while the player talks would be heard. To find out how well it does, on the machine with the headset:
+turning FEZ down while the player talks would be heard. To find out how well it does, on the machine with the headset,
+with its sound going to the speakers in the room:
 
-    nix run github:nuketownada/fez-xr#record -- quiet        # then loud, drone ...: a name for each set
-    nix run github:nuketownada/fez-xr#record -- loud NODE    # a microphone other than the default input
+    nix run github:nuketownada/fez-xr#record                      # every set: quiet, rhythm, drone
+    nix run github:nuketownada/fez-xr#record -- drone             # one set
+    nix run github:nuketownada/fez-xr#record -- all --mic Valve   # the microphone with "Valve" in its name, not the default
 
-It shows each line of `speech.txt` and records the microphone and the machine's own output into `fez-speech/`. The
-recordings are someone's voice and this repository is public, so they are never committed (`.gitignore` has them).
+This is fez-xr in its recording mode (`src/speech.h`). It plays FEZ itself, a patch for each set (nothing, Acid Line,
+Grainkrell), and shows each line of `speech.txt` on the panel. The right controller runs it: **A** starts a set, starts a
+line and ends it; **B** starts a line again, or between lines goes back one. Each set begins with ten seconds of nobody
+talking, for an echo canceller to learn how FEZ sounds in the room.
+
+**The microphone is recorded all through a set, between the lines too**, as the panel says: a canceller goes on learning
+while nobody talks. Each set is `mic.wav`, `fez.wav` (exactly what FEZ played, straight from the synth) and `lines.tsv`
+(where each line is in both), in `fez-speech/` and the date and time, under the directory it was run in. They are
+someone's voice and this repository is public, so they are never committed (`.gitignore` has them).
