@@ -17,20 +17,25 @@
    one by one: each register the run wrote, with the last value it wrote there, so a test can follow a sequence (a
    counter, a pattern) or see two registers move together.
 
-   Usage:  fez-block [--runs N] [--setup FILE] [--block N] FILE      (FILE "-" reads the block from stdin)
+   Usage:  fez-block [--runs N] [--patch FILE] [--block N] FILE      (FILE "-" reads the block from stdin)
 
-   --setup runs another block once first, as a patch's setup block does (filling scratch registers, say), so that a
-   block that reads S0 sees what its patch would give it. The synth is FEZ's blank patch with a fixed random seed, so
-   the same block always gives the same answer, and 5 ms (one control tick) passes between runs, so the LFO, the
-   envelope and the devices move as they would. */
+   --patch is the patch the block is for, a FEZ patch file (patchfile.h), and --block the block's number in it. The patch
+   is loaded, the new block takes its place there, and the rest of the patch plays on round it: between two runs of the
+   block passes the time there would be between two pulses of its pulser, and the other blocks run in that time as theirs
+   fire. So a block that reads a counter another block keeps sees it count. Only the new block's own writes are reported.
+   With no patch it is FEZ's blank one, and 5 ms (one control tick) passes between runs; so too if no pulser that is on runs
+   the block. The random seed is fixed, so the same block in the same patch always gives the same answer. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "fez.h"
 #include "tables.h"
+#include "patchfile.h"
 
 #define MAX_VALUES 32
 #define TRACE_RUNS 32
+#define PATCH_MAX 65536                  /* room for a whole patch file, as FEZ's desktop has (PATCH_TEXT_BUF) */
+#define TICK_MS 5                        /* FEZ's control tick */
 
 typedef struct { int count, min, max, nvalues, values[MAX_VALUES]; } Writes;
 
@@ -38,6 +43,7 @@ static FezSynth synth;                   /* (large: kept out of main's stack) */
 static Writes writes[NUM_REGS];
 static int wrote_gate;                   /* the run under way wrote GATE */
 static int run_now;                      /* which run is under way */
+static int tested;                       /* the number of the block under test */
 /* trace[r][addr]: the last value run r wrote to addr; wrote[r][addr]: whether it wrote there at all */
 static int trace[TRACE_RUNS][NUM_REGS];
 static unsigned char wrote[TRACE_RUNS][NUM_REGS];
@@ -62,13 +68,14 @@ static void note_write(int addr, int value) {
   if (run_now >= 0 && run_now < TRACE_RUNS) { trace[run_now][addr] = value; wrote[run_now][addr] = 1; }
 }
 
-/* Every write the block makes comes through here: note it, then let FEZ do it. The VM writes through its host's
+/* Every write a block makes comes through here: note it if it is the tested block's, then let FEZ do it. The VM writes through its host's
    callbacks (VmHost in vm.h), so swapping this one in sees every write without changing FEZ.
    One write can play a note without the block touching PITCH or GATE: SQCLK clocks the step sequencer, which sets the
    pitch and fires the gate itself (as SQDRV says: bit 0 the pitch, bit 1 the gate). That is a note as much as any
    other, so it is noted as those writes. sq_count goes up when the sequencer moves. */
 static void logging_write(void *ctx, int addr, int value, int block, unsigned *fault) {
   FezSynth *s = ctx;
+  if (block != tested) { fez_write(s, addr, value, block, fault); return; }   /* the rest of the patch */
   int steps = s->sq_count;
   note_write(addr, value);
   fez_write(s, addr, value, block, fault);
@@ -78,14 +85,25 @@ static void logging_write(void *ctx, int addr, int value, int block, unsigned *f
   }
 }
 
-/* Read a whole file (or stdin) into a string, at most BLOCK_SRC_MAX - 1 bytes, as a block holds. */
-static int read_source(const char *path, char *out) {
+/* Read a whole file (or stdin) into a string, at most cap - 1 bytes. */
+static int read_text(const char *path, char *out, size_t cap) {
   FILE *f = strcmp(path, "-") == 0 ? stdin : fopen(path, "r");
   if (!f) { fprintf(stderr, "fez-block: cannot read %s\n", path); return 0; }
-  size_t n = fread(out, 1, BLOCK_SRC_MAX - 1, f);
+  size_t n = fread(out, 1, cap - 1, f);
   out[n] = 0;
   if (f != stdin) fclose(f);
   return 1;
+}
+
+/* The milliseconds between two runs of a block: the time between pulses of the fastest pulser that is on and runs it. */
+static double ms_between_runs(FezSynth *s, int block) {
+  double ms = 0;
+  for (int i = 0; i < NUM_PULSERS; i++) {
+    if (!s->pulsers[i].on || !((fez_reg_read(s, REG_BP0 + block) >> i) & 1)) continue;
+    double period = 60000.0 / fez_reg_read(s, REG_PRATE0 + i);
+    if (ms == 0 || period < ms) ms = period;
+  }
+  return ms > TICK_MS ? ms : TICK_MS;
 }
 
 /* Print a string as JSON: in quotes, with quotes, backslashes and control characters escaped. */
@@ -100,20 +118,20 @@ static void json_string(const char *s) {
 }
 
 int main(int argc, char **argv) {
-  int runs = 64, block = 0;
-  const char *setup_path = NULL, *path = NULL;
+  int runs = 64;
+  const char *patch_path = NULL, *path = NULL;
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--runs") == 0 && i + 1 < argc) runs = atoi(argv[++i]);
-    else if (strcmp(argv[i], "--setup") == 0 && i + 1 < argc) setup_path = argv[++i];
-    else if (strcmp(argv[i], "--block") == 0 && i + 1 < argc) block = atoi(argv[++i]);
+    else if (strcmp(argv[i], "--patch") == 0 && i + 1 < argc) patch_path = argv[++i];
+    else if (strcmp(argv[i], "--block") == 0 && i + 1 < argc) tested = atoi(argv[++i]);
     else path = argv[i];
   }
-  if (!path || block < 0 || block >= NUM_BLOCKS - 1) {
-    fprintf(stderr, "usage: fez-block [--runs N] [--setup FILE] [--block 0..14] FILE   (FILE - for stdin)\n");
+  if (!path || tested < 0 || tested >= NUM_BLOCKS) {
+    fprintf(stderr, "usage: fez-block [--runs N] [--patch FILE] [--block 0..15] FILE   (FILE - for stdin)\n");
     return 2;
   }
-  static char src[BLOCK_SRC_MAX], setup[BLOCK_SRC_MAX];
-  if (!read_source(path, src) || (setup_path && !read_source(setup_path, setup))) return 2;
+  static char src[BLOCK_SRC_MAX], patch[PATCH_MAX];
+  if (!read_text(path, src, sizeof src) || (patch_path && !read_text(patch_path, patch, sizeof patch))) return 2;
 
   /* 1) compile it, as the editor does when a block is applied */
   static Compiled c;
@@ -127,33 +145,36 @@ int main(int argc, char **argv) {
     return 0;
   }
 
-  /* 2) a quiet synth: the blank patch, a fixed seed, every write noted. The setup block, if any, runs once in the
-        last block's place (so it never shares P registers with the block under test). */
+  /* 2) a quiet synth with the patch in it, a fixed seed, every write noted */
   fez_init(&synth, 12345);
   fez_load_blank(&synth);
-  synth.vm.host.write = logging_write;
-  run_now = -1;                                        /* (the setup block's writes are not traced) */
-  if (setup_path) {
-    vm_set_block(&synth.vm, NUM_BLOCKS - 1, setup);
-    vm_run_block(&synth.vm, NUM_BLOCKS - 1);
-    memset(writes, 0, sizeof writes);                  /* only the block under test's writes count */
+  if (patch_path) {
+    PatchInfo info;
+    char err[160];
+    int skipped = patchfile_read(&synth, patch, &info, err, sizeof err);
+    if (skipped) fprintf(stderr, "fez-block: the patch: %s\n", skipped < 0 ? "not a FEZ patch file" : err);
+    if (skipped < 0) return 2;                         /* (a line or two FEZ cannot read is no reason to stop) */
   }
+  synth.vm.host.write = logging_write;
 
-  /* 3) run it, a tick apart */
-  vm_set_block(&synth.vm, block, src);
+  /* 3) put the block in its place and run it, letting the rest of the patch play in between. The block is run from here, so
+        its pulsers are taken off it, or it would run twice. */
+  vm_set_block(&synth.vm, tested, src);
+  double wait_ms = ms_between_runs(&synth, tested);
+  fez_reg_write(&synth, REG_BP0 + tested, 0);
   int gates = 0, halted_at = -1;
   for (int r = 0; r < runs; r++) {
     wrote_gate = 0;
     run_now = r;
-    vm_run_block(&synth.vm, block);
+    vm_run_block(&synth.vm, tested);
     gates += wrote_gate;
-    if (synth.vm.blocks[block].halted && halted_at < 0) halted_at = r;
-    fez_tick(&synth, 5);
+    if (synth.vm.blocks[tested].halted && halted_at < 0) halted_at = r;
+    for (double ms = 0; ms < wait_ms; ms += TICK_MS) fez_tick(&synth, TICK_MS);
   }
 
   /* 4) say what happened */
   char fault[160] = "";
-  vm_fault_text(&synth.vm.blocks[block], fault, sizeof fault);
+  vm_fault_text(&synth.vm.blocks[tested], fault, sizeof fault);
   printf("{\"ok\":true,\"slots\":%d,\"runs\":%d,\"fault\":", c.count, runs);
   json_string(fault);
   printf(",\"halted_at\":%d,\"gates\":%d,\"writes\":{", halted_at, gates);

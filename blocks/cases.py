@@ -3,7 +3,8 @@
 Each case has:
   request    what the player says, as speech recognition might write it down (some on purpose with names misheard)
   block      the block as it is before (often empty)
-  setup      a setup block the patch runs first, if the block relies on one (it fills scratch registers, say)
+  patch      the rest of the patch, as patch_file takes it (other blocks, registers, pulsers), if the request leans on it
+  number     which block of the patch it is (default 0)
   reference  a block of ours that does what was asked: `eval.py --reference` checks the checks against these, with no
              model and no API key, so a check that is wrong is found before it marks a model down
   also       other right answers, written another way, which the check must pass too (some are from a model)
@@ -72,7 +73,22 @@ def first_problem(*problems):
     return next((p for p in problems if p), None)
 
 
-# ---------------------------------------------------------------- the blocks the cases start from
+# ---------------------------------------------------------------- the patches the cases start from
+
+def patch_file(case):
+    """The case's patch as FEZ saves one (patchfile.h), with the block as it is before in its place. With nothing else said,
+    it is only that block, run by pulser 0 twice a second."""
+    number, p = case.get("number", 0), case.get("patch", {})
+    blocks = {**p.get("blocks", {}), number: case.get("block", "")}
+    lines = ["FEZ PATCH 5", "name " + p.get("name", "Untitled"), "level 16384"]
+    lines += [f"pulser {i} on {int(i in p.get('pulsers', {0: 120}))} rate {p.get('pulsers', {0: 120}).get(i, 120)}" for i in range(4)]
+    lines += [f"reg {name} {value}" for name, value in {f"BP{number}": 1, **p.get("regs", {})}.items()]
+    lines += [f"route {r}" for r in p.get("routes", [])] + [p.get("ca", "ca 30 10836 0 4"), "lz 8000 15291 4"]
+    for i in sorted(blocks):
+        if blocks[i].strip():
+            lines += [f"block {i}"] + ["> " + line for line in blocks[i].strip().split("\n")]
+    return "\n".join(lines) + "\n"
+
 
 GLASS_BELLS = """\\ bell: random degree 0..9 of colour 10 (minor pentatonic) over root C3
 10 RND 10 COLOUR C3 + PITCH !
@@ -89,7 +105,16 @@ DUP 14 SHL 12000 + CUTOFF !
 13 SHL 6000 + REL !
 1 GATE !
 """
-ACID_SETUP = "0 S8 !  0 S9 !  12 S10 !  0 S11 !  3 S12 !  7 S13 !  0 S14 !  10 S15 !\n"
+ACID_SETUP = "\\ setup: the pattern in semitones above C2\n0 S8 !  0 S9 !  12 S10 !  0 S11 !  3 S12 !  7 S13 !  0 S14 !  10 S15 !\n"
+# FEZ's example patch Acid Line, without the block that changes the pattern now and then
+ACID = dict(name="Acid Line", pulsers={0: 450}, routes=["ENV CUTOFF 20000", "ENV FOLD 12000"],
+            regs=dict(FOLD=18000, CUTOFF=12000, ATK=202, REL=6000, DLYTIME=345, DLYFB=12000, DLYMIX=5000,
+                      BP0=1, S10=12, S12=3, S13=7, S15=10),
+            blocks={0: ACID_LINE, 9: ACID_SETUP})
+# A patch whose block 0 only counts, for the others to follow
+COUNTED = dict(name="Clockwork", pulsers={0: 240}, regs=dict(BP0=1, BP1=1, BP2=1, CUTOFF=9000, REL=14000),
+               blocks={0: "\\ the step, 0 to 15, for every block\nS0 @ 1 + 16 MOD S0 !\n",
+                       2: "\\ the filter opens on the first step\nS0 @ 0 = 20000 * 9000 + CUTOFF !\n"})
 
 
 # ---------------------------------------------------------------- the checks, one for each case
@@ -192,6 +217,8 @@ def check_accents(r, src):
 
 
 def check_crowded(r, src):
+    if wrote(r, "CASTEP"):
+        return "steps the automaton too, which nobody asked for"
     rows = series(r, "CAROW")
     if not rows:
         return "never wrote CAROW: the crowded row (15 cells) was not cleared"
@@ -224,6 +251,72 @@ def check_lfo_down(r, src):
     if w is None:
         return f"no route from LFO to CUTOFF (routes: {r['routes']})"
     return None if w <= -12000 else f"LFO to CUTOFF at {w}: not a strong negative weight"
+
+
+# The checks for the requests that lean on the rest of the patch
+
+def left_alone(r, *names):
+    """None if the block wrote none of these registers, which other blocks use."""
+    hit = [n for n in names if wrote(r, n)]
+    return f"wrote {', '.join(hit)}, which another block keeps" if hit else None
+
+
+def check_shared_counter(r, src):
+    return first_problem(left_alone(r, "S0"), "S0" not in src.upper() and "does not follow the counter, S0", check_quarter(r, src))
+
+
+def mod_voice_tune(r):
+    """The pitches the block plays on the mod voice, run by run, or [] if it leaves that voice silent (its level is 0 in these
+    patches, so the block must raise it, or route something to it)."""
+    level = wrote(r, "MDLVL")
+    heard = (level and level["max"] > 0) or any(dst == "MDLVL" and w > 0 for _, dst, w in r["routes"])
+    return series(r, "MDPITCH") if heard else []
+
+
+def check_pattern_up(r, src):
+    # On the main voice or the mod voice, on every run or only some: they did not say, and the bass is on the main voice.
+    notes = set(mod_voice_tune(r)) or (set(series(r, "PITCH")) if r["gates"] else set())
+    allowed = {C3 + n * SEMITONE for n in (0, 12, 3, 7, 10)}       # the pattern's notes, an octave over C2
+    return first_problem(
+        left_alone(r, *[f"S{i}" for i in range(8, 16)]),
+        not notes and "plays nothing",
+        not notes <= allowed and f"notes that are not the pattern's, an octave up: {sorted(notes - allowed)}",
+        len(notes) < 3 and f"only {len(notes)} different notes: not a random choice")
+
+
+def check_own_notes(r, src):
+    # The bass plays on the main voice on every run of this block too, so it stays as it is only if this is on the mod voice.
+    seq = [round(p / SEMITONE) % 12 for p in mod_voice_tune(r)]
+    turn = [0, 3, 7, 10]
+    start = turn.index(seq[0]) if seq and seq[0] in turn else 0
+    return first_problem(
+        left_alone(r, "PITCH", *[f"S{i}" for i in range(8, 16)]),
+        len(seq) < TRACE and f"played on {len(seq)} of the first {TRACE} runs, not every one",
+        seq != [turn[(start + i) % 4] for i in range(len(seq))] and f"not C, E flat, G, B flat in turn: {seq[:8]}")
+
+
+def check_cutoff_now(r, src):
+    seq = series(r, "CUTOFF")
+    evens, odds = set(seq[0::2]), set(seq[1::2])
+    return first_problem(
+        len(seq) < TRACE and f"set CUTOFF on {len(seq)} of the first {TRACE} runs: it would stay open on the rest",
+        (len(evens) != 1 or len(odds) != 1) and f"does not go to and fro between two values: {seq[:8]}",
+        min(evens | odds, default=0) != 7000 and f"the lower value is {min(evens | odds, default=0)}, not 7000, where it is now",
+        max(evens | odds, default=0) < 10000 and "hardly opens")
+
+
+def check_turned_route(r, src):
+    w = route(r, "ENV", "CUTOFF")
+    return None if w == -12000 else f"ENV to CUTOFF at {w}, not -12000: the same amount the other way"
+
+
+def check_twice_as_fast(r, src):
+    rate = wrote(r, "PRATE2")
+    return first_problem(
+        left_alone(r, "PRATE0", "PRATE1", "PRATE3"),
+        not rate and "never set PRATE2, the rate of the pulser that runs it",
+        rate and rate["values"] != [180] and f"PRATE2 became {rate['values'][:6]}, not 180",
+        every_run_plays(r))
 
 
 # ---------------------------------------------------------------- the cases
@@ -275,12 +368,12 @@ CASES = [
          check=check_misheard),
     dict(name="accents",
          request="move the accents to steps two and six",
-         block=ACID_LINE, setup=ACID_SETUP,
+         block=ACID_LINE, patch=ACID,
          reference=ACID_LINE.replace("0x92", "0x44"),
          check=check_accents),
     dict(name="crowded",
          request="if the automaton gets crowded, more than ten cells alive, clear it and plant a single cell in the middle",
-         setup="0x7FFF CAROW !\n",
+         patch=dict(ca="ca 30 32767 0 4"),
          reference="\\ crowded: back to one cell\nCACOUNT @ 10 > 1 JZ  0x0100 CAROW !  1 L\n",
          check=check_crowded),
     dict(name="lorenz-minor",
@@ -297,4 +390,40 @@ CASES = [
          block="\\ the LFO sways the cutoff\nLFO CUTOFF 4000 ROUTE\n",
          reference="\\ the LFO pulls the cutoff down\nLFO CUTOFF 20000 NEG ROUTE\n",
          check=check_lfo_down),
+
+    # What these ask for cannot be known from the block alone: the rest of the patch says it.
+    dict(name="shared-counter",
+         request="play a low C on every fourth step of the counter",
+         patch=COUNTED, number=1,
+         reference="\\ low C on every fourth step\nS0 @ 4 MOD 0 = 1 JZ\nC2 PITCH !\n1 GATE !\n1 L\n",
+         check=check_shared_counter),
+    dict(name="pattern-up",
+         request="play random notes out of the bass pattern an octave higher",
+         patch=dict(ACID, regs=dict(ACID["regs"], BP1=1)), number=1,
+         reference="\\ a random note of the pattern, an octave up\n8 RND S8 + @ ST C3 + PITCH !\n1 GATE !\n",
+         # Opus's, 7 Dec 2026: on the mod voice, or only now and then, so that the bass is still heard
+         also=["8 RND S8 + @ ST C3 + MDPITCH !\n30000 MDWAVE !\n12000 MDLVL !\n",
+               "25 P 1 JZ\n  8 RND S8 + @ ST C3 + PITCH !\n  1 GATE !\n1 L\n"],
+         check=check_pattern_up),
+    dict(name="own-notes",
+         request="step through C, E flat, G and B flat, one note each time, and keep the bass line as it is",
+         patch=dict(ACID, regs=dict(ACID["regs"], BP1=1)), number=1,
+         reference="\\ C Eb G Bb in turn, on the mod voice\n0 P0 !  3 P1 !  7 P2 !  10 P3 !\nCTR @ 4 MOD P0 + @ ST C3 + MDPITCH !\n12000 MDLVL !\n",
+         check=check_own_notes),
+    dict(name="cutoff-now",
+         request="open the filter a good bit more on every other note and put it back where it is now on the rest",
+         block="C3 PITCH !\n1 GATE !\n", patch=dict(regs=dict(CUTOFF=7000)),
+         reference="\\ the filter opens on every other note\nC3 PITCH !\nCTR @ 2 MOD 9000 * 7000 + CUTOFF !\n1 GATE !\n",
+         check=check_cutoff_now),
+    dict(name="turned-route",
+         request="make the envelope close the filter instead of opening it, by the same amount",
+         patch=dict(routes=["ENV CUTOFF 12000", "LFO FOLD 5000"], regs=dict(CUTOFF=20000)),
+         reference="\\ the envelope closes the filter\nENV CUTOFF 12000 NEG ROUTE\n",
+         check=check_turned_route),
+    dict(name="twice-as-fast",
+         request="make this one go twice as fast",
+         block="12 RND ST C3 + PITCH !\n1 GATE !\n", number=4,
+         patch=dict(pulsers={0: 120, 2: 90}, regs=dict(BP0=1, BP4=4), blocks={0: "8000 RND 9000 + CUTOFF !\n"}),
+         reference="\\ random notes, at 180 a minute\n180 PRATE2 !\n12 RND ST C3 + PITCH !\n1 GATE !\n",
+         check=check_twice_as_fast),
 ]

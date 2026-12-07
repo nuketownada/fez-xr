@@ -30,13 +30,16 @@ class Model:
         return Obj(stop_reason="end_turn", usage=usage, content=[Obj(type="text", text=self.answers.pop(0))])
 
 
-def messages(words, model, current="C4 PITCH !\n1 GATE !\n"):
+PATCH = "FEZ PATCH 5\npulser 0 on 1 rate 120\nreg BP3 1\nreg BP5 1\nblock 3\n> C4 PITCH !\n> 1 GATE !\nblock 5\n> S0 @ 1 + 16 MOD S0 !\n"
+
+
+def messages(words, model, current="C4 PITCH !\n1 GATE !\n", patch=PATCH):
     """Answer one request, and take the messages it sent apart as fez-xr does: a list of (kind, number, text ...)."""
     out, real = io.BytesIO(), sys.stdout
     helper.hear = lambda sound: words
     sys.stdout = Obj(buffer=out)
     try:
-        helper.answer(model, "the manual", 7, current, b"")
+        helper.answer(model, "the manual", 7, 3, current, patch, b"")
     finally:
         sys.stdout = real
     data, found = out.getvalue(), []
@@ -69,6 +72,29 @@ check(m[-1][0] == "block" and len(m[-1][3]) < 1280, "a block with too much text 
 
 m = messages("sing", Model("FEZ cannot sing.\n```\nC4 PITCH !\n1 GATE !\n```"))
 check(m[-1] == ("error", 7, "FEZ cannot sing."), "a block that did not change: the sentence says why")
+
+model = Model(GOOD)
+messages("an octave lower", model)
+said = model.asked[0][0]["content"]
+check("S0 @ 1 + 16 MOD S0 !" in said and "block 3" in said, "the model is given the whole patch, and which block to write")
+check(messages("x", Model(GOOD), patch="")[-1][0] == "block", "no patch came: the block alone will do")
+
+# the checker plays the patch round the block: a counter in another block counts, once for each run here
+r = helper.blockwriter.check("S0 @ P0 !\n", PATCH, 3)
+seen = [run["P0"] for run in r["trace"]]
+check(all((b - a) % 16 == 1 for a, b in zip(seen, seen[1:])), "another block's counter goes up as the block runs")
+check(list(r["writes"]) == ["P0"], "and only the block's own writes are reported")
+
+class Busy(Model):
+    """A pretend client whose fast mode is at its limit."""
+    def create(self, **request):
+        if "speed" in request:
+            reply = helper.anthropic.RateLimitError.__new__(helper.anthropic.RateLimitError)
+            raise reply
+        return super().create(**request)
+
+
+check(messages("an octave lower", Busy(GOOD))[-1][0] == "block", "the fast mode is at its limit: the usual speed")
 
 check(messages("...", Model())[-1][0] == "error", "no words: an error, and the model is not asked")
 check(messages("x", Model())[-1][0] == "error", "anything that breaks: an error, so nobody waits for ever")

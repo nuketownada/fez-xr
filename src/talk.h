@@ -13,10 +13,13 @@
    Hearing the words and writing the block are done by another program, the helper (blocks/helper.py), so that this one
    needs no speech recognition, network or key. The two talk over pipes. Each message is a line with numbers in it, then
    as many bytes as the line says:
-     to the helper     ask ID BLOCK N M     then N bytes of the block's text and M of sound (16 kHz, one channel, 16 bit)
+     to the helper     ask ID BLOCK N P M   then N bytes of the block's text, P of the whole patch, as FEZ saves one
+                                            (patchfile.h), and M of sound (16 kHz, one channel, 16 bit)
      from the helper   heard ID N           then the words
                        block ID N M         then what it did, in a sentence (N), and the new block (M)
                        error ID N           then what went wrong, for the player to read (ID 0: not about one request)
+   The patch goes with every request so that the player need not explain it: which registers other blocks use and what for,
+   what is routed where, how fast the pulsers go and what each register is now.
    ID counts up with each request, so an answer to one that was given up is known and dropped.
 
    The microphone is open all the while, so that the first word is not lost while it starts, but only the last quarter
@@ -27,6 +30,7 @@
 #include <SDL3/SDL.h>
 #include <stdint.h>
 #include "desk.h"
+#include "userpatch.h"                 /* PATCH_TEXT_BUF: room for a whole patch */
 #include "xr.h"
 
 #define TALK_RATE      16000            /* the sound the helper takes: Whisper's rate */
@@ -60,7 +64,7 @@ typedef struct {
   float level;                          /* the microphone's level while listening, for the meter */
   SDL_Process *helper;                  /* NULL in the tests, which read `out` and call talk_receive themselves */
   int id;                               /* the last request's number */
-  unsigned char out[64 + BLOCK_SRC_MAX + TALK_MAX_SOUND]; int nout, sent;   /* a message on its way to the helper */
+  unsigned char out[64 + BLOCK_SRC_MAX + PATCH_TEXT_BUF + TALK_MAX_SOUND]; int nout, sent;   /* a message on its way to the helper */
   char in[4096]; int nin;               /* what has come from it and is not a whole message yet */
   XrBuzz buzz;                          /* this frame's pulse for the left hand */
 } Talk;

@@ -103,4 +103,5 @@ decides something, note it with the date and who, as FEZ's CLAUDE.md does: "(Jos
   text on this machine, never through a hosted service (Josh, 6 Dec 2026). fez-xr's C has no speech recognition, network or key:
   a helper (`blocks/helper.py`) does that, over pipes, and only `nix run .#talk` brings it, Python and Whisper. FEZ checks a
   block twice (the helper runs it with `fez-block`, talk.c compiles it again), and nothing reaches the synth until the player
-  says yes. It is on the left hand so that the right goes on playing.
+  says yes. It is on the left hand so that the right goes on playing. The whole patch goes with each
+  request (`patchfile_write`), so the player need not say what other blocks do; the model still writes only the chosen block (Josh, 7 Dec 2026).

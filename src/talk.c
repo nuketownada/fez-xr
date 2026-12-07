@@ -38,7 +38,15 @@ static void say(Talk *t, const char *text) {
 
 /* ---------------------------------------------------------------- asking, and the answer */
 
-/* Send the sound, with the block it is about: the one on show if there is one ("... but slower"), or the editor's. */
+/* The whole patch as it plays now, as FEZ would save it. Returns its length (0 if it does not fit: then the block goes alone). */
+static int patch_text(const Desk *d, char *out, size_t cap) {
+  PatchInfo info = d->pat.info;
+  snprintf(info.name, sizeof info.name, "%s", d->loaded_name);
+  int n = patchfile_write(d->synth, &info, out, cap);
+  return n < 0 ? 0 : n;
+}
+
+/* Send the sound, with the block it is about (the one on show if there is one, "... but slower", or the editor's) and the patch. */
 static void ask(Talk *t, Desk *d) {
   if (t->sent < t->nout) { say(t, "STILL SENDING THE LAST ONE"); t->buzz = BUZZ_WRONG; return; }
   const char *text = t->fresh;
@@ -47,9 +55,11 @@ static void ask(Talk *t, Desk *d) {
     snprintf(t->base, sizeof t->base, "%s", d->ed.text[t->blk]);
     text = t->base;
   }
-  int n = (int)strlen(text);
-  t->nout = snprintf((char *)t->out, 64, "ask %d %d %d %d\n", ++t->id, t->blk, n, t->nsound);
+  static char patch[PATCH_TEXT_BUF];                               /* (large: kept off the stack) */
+  int n = (int)strlen(text), np = patch_text(d, patch, sizeof patch);
+  t->nout = snprintf((char *)t->out, 64, "ask %d %d %d %d %d\n", ++t->id, t->blk, n, np, t->nsound);
   memcpy(t->out + t->nout, text, (size_t)n); t->nout += n;
+  memcpy(t->out + t->nout, patch, (size_t)np); t->nout += np;
   memcpy(t->out + t->nout, t->sound, (size_t)t->nsound); t->nout += t->nsound;
   t->sent = 0;
   t->heard[0] = t->note[0] = '\0';

@@ -31,13 +31,14 @@ static void hold_b(int ms) { left->secondary = 1; wait_ms(ms); left->secondary =
 static void press_a(void) { left->primary = 1; frame(); left->primary = 0; frame(); }
 
 /* The helper's side: what was asked, and answering it. */
-static int asked_id, asked_blk, asked_text, asked_sound;
-static char asked[BLOCK_SRC_MAX];
+static int asked_id, asked_blk, asked_text, asked_patch, asked_sound;
+static char asked[BLOCK_SRC_MAX], patch[PATCH_TEXT_BUF];
 static int read_ask(void) {
   char *line = (char *)t.out, *end = memchr(t.out, '\n', 64);
-  if (!end || sscanf(line, "ask %d %d %d %d", &asked_id, &asked_blk, &asked_text, &asked_sound) != 4) return 0;
+  if (!end || sscanf(line, "ask %d %d %d %d %d", &asked_id, &asked_blk, &asked_text, &asked_patch, &asked_sound) != 5) return 0;
   snprintf(asked, sizeof asked, "%.*s", asked_text, end + 1);
-  int whole = t.nout == (int)(end + 1 - line) + asked_text + asked_sound;
+  snprintf(patch, sizeof patch, "%.*s", asked_patch, end + 1 + asked_text);
+  int whole = t.nout == (int)(end + 1 - line) + asked_text + asked_patch + asked_sound;
   t.sent = t.nout;                       /* (the pipe took it) */
   return whole;
 }
@@ -50,6 +51,7 @@ static void answer(const char *kind, int id, const char *a, const char *b) {
 
 #define OLD  "C4 PITCH !\n1 GATE !\n"
 #define NEW  "\\ lower\nC3 PITCH !\n1 GATE !\n"
+#define COUNTER "S0 @ 1 + 16 MOD S0 !"
 #define NEWER "\\ lower still\nC2 PITCH !\n1 GATE !\n"
 
 int main(void) {
@@ -57,6 +59,8 @@ int main(void) {
   fez_load_blank(&s);
   desk_init(&d, &s);
   vm_set_block(&s.vm, 3, OLD);
+  vm_set_block(&s.vm, 5, COUNTER);
+  fez_reg_write(&s, REG_CUTOFF, 9000);
   desk_reload_editor(&d);
   while (d.ed.blk != 3) tab_editor_text(&d, ']');
   SDL_AudioSpec spec = { SDL_AUDIO_S16, 1, TALK_RATE };
@@ -76,6 +80,11 @@ int main(void) {
   CHECK(read_ask() && t.state == TALK_WAIT && !t.listening, "then it asks");
   CHECK(asked_blk == 3 && !strcmp(asked, OLD), "about the editor's block, with its text");
   CHECK(asked_sound > 2.3 * TALK_BYTES_SEC && asked_sound < 2.6 * TALK_BYTES_SEC, "with the sound, and the quarter second before");
+  static FezSynth copy;
+  PatchInfo info;
+  fez_init(&copy, 1);
+  CHECK(patchfile_read(&copy, patch, &info, NULL, 0) == 0, "with the whole patch, as a file FEZ can read");
+  CHECK(!strcmp(copy.vm.blocks[5].src, COUNTER) && fez_reg_read(&copy, REG_CUTOFF) == 9000, "the other blocks and the registers in it");
 
   /* 3) the answer: on show, and nothing in the synth changed until yes */
   answer("heard", asked_id, "an octave lower", NULL);

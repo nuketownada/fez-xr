@@ -64,12 +64,13 @@ until you say yes. It is all on the left hand:
 
 | Left hand, with `#talk` | What it does |
 | --- | --- |
-| Upper button (B; Touch: Y), held | listen while you say what the block should do ("only play every fourth time"); with a new block on show, say what to change in it |
+| Upper button (B; Touch: Y), held | listen while you say what the block should do ("only play every fourth time"); with a new block on show, say what to change in it. The whole patch goes with it, so "the counter" or "twice as fast" needs no explaining |
 | Lower button (A; Touch: X), with a new block on show | yes: it takes the old one's place, and runs |
 | Upper button, a tap | no: drop the new block, or stop waiting for it. With nothing on show: offer the block as it was before the last yes |
 
 The upper button does not fire P3 then, and the lower one fires P2 except when it says yes. Your voice becomes words on this
-computer (whisper.cpp); the words, the block and FEZ's manual go to Anthropic's API, where Claude Haiku writes the block, so it
+computer (whisper.cpp); the words, the patch and FEZ's manual go to Anthropic's API, where Claude Opus writes the block (about 3 cents a request, or
+about 47 for the first and after five quiet minutes), so it
 needs a key: `ANTHROPIC_API_KEY`, or a profile from `ant auth login`. How well it works, and how that was tested, is in
 `blocks/README.md`. Without `#talk`, fez-xr opens no microphone and talks to nothing.
 

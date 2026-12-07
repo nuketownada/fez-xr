@@ -1,24 +1,25 @@
 # Writing blocks by voice: the helper, and the test bench
 
 An experiment (Josh and Ada, 6 Dec 2026): in the headset, the player says what they want a block to do ("play a random
-note from C minor every fourth time"), a small, cheap model writes the block, FEZ checks it, and the player sees it and
+note from C minor every fourth time"), a model writes the block, FEZ checks it, and the player sees it and
 says yes before it plays. The player says what they want to hear, never the code word by word (Josh, 6 Dec 2026).
 Speech will be turned into text on this machine, by a local model such as whisper.cpp, never by a hosted service
-(Josh, 6 Dec 2026). Only the text, the block and FEZ's manual go to the model that writes the block.
+(Josh, 6 Dec 2026). Only the text, the patch and FEZ's manual go to the model that writes the block. The whole patch goes, not the block alone, so
+that the player need not explain it: "another block counts the steps in S15, so only read it" is there to see (Josh, 7 Dec 2026).
 
 `nix run .#talk` is the whole thing, in the headset: src/talk.h says how it works there. This directory has the helper it
 runs, and the test bench that came first, to find out whether a small model writes good blocks and whether it can be heard.
 
     helper.py       what fez-xr runs: sound in, Whisper, the block writer, a block out (test_helper.py tests it)
     prompt.py       FEZ's words, told to Whisper before it listens
-    fez_block.c     build/fez-block: compiles a block with FEZ's own compiler, runs it 64 times on a quiet synth, and
-                    reports what it wrote, run by run (or FEZ's error) as one line of JSON
-    blockwriter.py  one request: FEZ's manual, the block now and the request to the model; its block to fez-block; if
+    fez_block.c     build/fez-block: compiles a block with FEZ's own compiler, runs it 64 times on a quiet synth, with the rest
+                    of its patch playing round it, and reports what it wrote, run by run (or FEZ's error) as one line of JSON
+    blockwriter.py  one request: FEZ's manual, the patch, the block now and the request to the model; its block to fez-block; if
                     FEZ refuses it, FEZ's error back to the model for one more try
-    cases.py        fourteen requests, each with a check of what the block does when it runs (not how it is written),
+    cases.py        twenty requests, six of which only the rest of the patch can answer, each with a check of what the block does when it runs (not how it is written),
                     and a reference block of ours that passes it
     eval.py         every case through a model, scored, with a report of every block in results/
-    speech.txt      the same fourteen requests as a person would say them, to read aloud (`fez-xr --record`, below)
+    speech.txt      the first fourteen of the requests as a person would say them, to read aloud (`fez-xr --record`, below)
     transcribe.py   what was recorded through whisper.cpp, on this machine, scored against the lines
 
 ## Running it
@@ -28,9 +29,11 @@ runs, and the test bench that came first, to find out whether a small model writ
     python3 blocks/eval.py --reference                     # the checks against our own blocks: no model, no cost
     python3 blocks/blockwriter.py "make the bells an octave lower" --block some-block.fez
     python3 blocks/eval.py                                 # Haiku and Sonnet, every case once
+    python3 blocks/eval.py --models haiku:medium,opus:low:fast --trials 3     # a model, how hard it thinks, and how (see eval.py)
 
 `blockwriter.py` and `eval.py` call Anthropic's API, which needs a key: `ANTHROPIC_API_KEY` in the environment, or a
-profile from `ant auth login`. Every case once costs about 1.5 cents on Haiku and 25 cents on Sonnet. `eval.py` prints
+profile from `ant auth login`. Every case once costs about 2 cents on Haiku, 25 on Sonnet, 50 on Opus and
+a dollar on Opus in its fast mode. `eval.py` prints
 an estimate for each run, worked out from the tokens the API reports.
 
 ## What the scores mean
@@ -45,7 +48,42 @@ whether it is written as a person would want to read it.
 
 Some requests are written as speech recognition might hear them, on purpose: "cut off", "dry of" for DRIVE, "L F O".
 
-## Results so far (6 Dec 2026)
+## The whole patch, and which model is quickest (7 Dec 2026)
+
+Twenty cases, three times each, typed, one request at a time with the models taking turns (`results/2026-12-07-1506.md`). FEZ's
+manual was in the API's cache, as it is in the headset after the first request. "Low" and "medium" are how hard the model thinks
+(its effort); "no thinking" turns it off; "fast" is Opus's fast mode, at twice the price.
+
+| | right, of 60 | median time | 9 in 10 under | a request |
+|---|---|---|---|---|
+| Haiku 5.5, low, no thinking | 37 | 1.8 s | 3.8 s | 0.1 cents |
+| Haiku 5.5, low | 54 | 4.3 s | 9.7 s | 0.1 cents |
+| Haiku 5.5, medium (what `#talk` used before) | 55 | 4.7 s | 11.1 s | 0.1 cents |
+| Sonnet 5.5, low, no thinking | 46 | 2.0 s | 5.7 s | 0.8 cents |
+| Sonnet 5.5, low | 56 | 1.9 s | 4.9 s | 0.8 cents |
+| Sonnet 5.5, medium | 56 | 2.1 s | 6.8 s | 0.8 cents |
+| Opus 5.5, low | 60 | 2.6 s | 6.8 s | 1.6 cents |
+| Opus 5.5, medium | 58 | 3.7 s | 8.4 s | 1.8 cents |
+| Opus 5.5, low, fast (what `#talk` uses: Josh, 7 Dec 2026) | 60 | 1.4 s | 2.7 s | 3.2 cents |
+
+- **The bigger models are quicker**, since they think less before they answer: Haiku at medium wrote about 1000 tokens for a
+  block, Opus at low about 270. Turning Haiku's thinking off makes it quick, and wrong four times in ten.
+- A request costs more when the manual is not in the cache (the first, and any after five quiet minutes): about 0.6 cents on
+  Haiku, 12 on Sonnet, 24 on Opus and 47 on Opus fast.
+- **What the patch is worth**: the six cases that lean on it, with the block alone (`eval.py --no-patch`,
+  `results/2026-12-07-1511.md`): Haiku at medium had 1 of 18 right and Opus at low none. With the patch, 16 and 18.
+- **The table is not the reports' own.** Two of the new checks were wrong, and the blocks were scored again after they were mended.
+  They wanted a tune played over a bass line on the main voice, which would have written over the bass; the better answers saw
+  that and used the mod voice. The checks were mended after reading the answers, so a small difference (56 or 60) means little.
+- Some of the wrong ones are matters of taste: "fairly strongly" as -8000 or -10000 (Haiku twice, Opus at medium twice), and an
+  automaton that Haiku also set stepping, unasked, because nothing in the patch did (five times). One of Haiku's arpeggios
+  would have played: it has pulser 0 clock the sequencer, which `fez-block` does not count as the block's notes.
+- These are single requests. An eight-line performance script (kick, bass, chords, lead, trance gate, delay, riser, in four
+  blocks), each line given the patch with the blocks before it, was typed through Opus low fast once: every block was accepted
+  first time, in 1.8 to 4.8 s, and the later ones read block 0's step count without being told of it. Nobody has heard it yet,
+  and none of this has been tried in the headset.
+
+## The first results: the block alone (6 Dec 2026)
 
 Fourteen cases, three times each, typed, not spoken:
 
