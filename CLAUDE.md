@@ -87,7 +87,9 @@ decides something, note it with the date and who, as FEZ's CLAUDE.md does: "(Jos
   weight set by turning the plug; pulses in the hands (Josh, 6 Dec 2026). After trying it, Josh found the dead zone far
   too big and holding a plug to move it and to turn it at once confusing, so the trigger turns a weight and the grip
   only moves cables, the detent is 2 degrees (it was 8), and the turn is measured about the controller's own pointing
-  axis rather than the faceplate's (Josh, 6 Dec 2026). The rack runs before the theremin each frame, and a trigger the
+  axis rather than the faceplate's (Josh, 6 Dec 2026). Then, so that a big change needs no letting go and turning again
+  (ratcheting), the weight is set by moving the hand left and right along the rack from where the trigger was pulled,
+  not by turning: 20 cm from 0 to either end, a 5 mm detent at 0 (Josh, 6 Dec 2026). The rack runs before the theremin each frame, and a trigger the
   rack is using is kept from it (`rack_uses_trigger`), since the right trigger also plays the theremin. It keeps no routes of its own: every change
   goes straight to FEZ, and when FEZ's list changes some other way the rack follows it (`follow_fez`). A MULT takes only
   a source and a MIX goes only to a destination, so every route has exactly one weight, on one plug. Its modules and

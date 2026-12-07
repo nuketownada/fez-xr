@@ -46,7 +46,7 @@ key works as in FEZ: the editor, Ctrl+Enter to apply, F1 for the help page, the 
 | A quick grip on the drum, not turned | run one generation (CASTEP), as Space does on the CELLULAR page |
 | A grip on a free jack of the rack | a new cable out of it, its other end in your hand: let go at a free jack it can go into to plug it in, anywhere else to drop it |
 | A grip on a plug, pulled away | unplug it (the route goes) and carry it to another jack |
-| A trigger at a plug with a weight, wrist turned | the route's weight, like a knob, until you let go of the trigger: clockwise more, anticlockwise less (a quarter turn is half the range, with a 2 degree detent at 0). The theremin does not hear a trigger the rack is using |
+| A trigger at a plug with a weight, hand moved left or right | the route's weight, until you let go of the trigger: right more, left less, from where the trigger was pulled (20 cm is 0 to either end, with a 5 mm detent at 0). The theremin does not hear a trigger the rack is using |
 
 **The Lorenz attractor** floats to your upper left: FEZ's Lorenz device drawn in three dimensions, the last dozen
 metres of its orbit as a trail fading up to cyan, the present as a gold point. It shows the registers the matrix reads
@@ -78,10 +78,10 @@ two MIXes (up to four sources into one destination, each with its own weight). A
 does, so a second source into CUTOFF goes through a MIX.
 
 A cable from a source to a destination is a route in FEZ's matrix. Its weight sits on the plug where it goes in (into
-the destination, or into a MIX): pull the trigger with the controller at that plug and turn your wrist, and a ring
-round it shows the weight, magenta for more and red for less, as on FEZ's MATRIX page. Only the wrist's turn counts
-(about the way the controller points), so moving the arm leaves the weight alone. The grip moves cables; the trigger
-turns weights. Each cable is lit by what it carries, green for more and red
+the destination, or into a MIX): pull the trigger with the controller at that plug and move your hand right for more or
+left for less, and a ring round it shows the weight, magenta for more and red for less, as on FEZ's MATRIX page. Only
+left and right along the rack count, and 20 cm takes it from 0 to either end, so the whole range is one sweep of the
+arm. The grip moves cables; the trigger sets weights. Each cable is lit by what it carries, green for more and red
 for less, as the page's NOW column. A new cable's weight is 0, as a new route on the MATRIX page is. The hands feel it:
 a small pulse when a hand comes to a jack it can take hold of, a tick every eighth of the weight's range, a firmer one
 at 0, one as a plug goes in or comes out, and a long strong one when the rack refuses a plug (the same source into one

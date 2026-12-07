@@ -23,8 +23,8 @@
 /* ---- the hands */
 #define JACK_REACH 0.04f         /* a hand this near a jack can take hold there */
 #define PULL       0.08f         /* a plug pulled this far from its jack comes out */
-#define DETENT     (2 * (float)FEZ_PI / 180)   /* the weight stays at 0 for this much turn past it, either way ... */
-#define PER_RADIAN (16384 / ((float)FEZ_PI / 2))   /* ... and beyond that a quarter turn is half the weight's range */
+#define DETENT     0.005f        /* the weight stays at 0 for this far past it (metres), either way ... */
+#define PER_METRE  (32768 / 0.2f)   /* ... and beyond that 20 cm is the whole of one side: 0 to full in one sweep */
 #define STEP       4096          /* a small tick in the hand every eighth of the range */
 
 static const XrBuzz BUZZ_REACH  = { 0.15f, 8 };    /* a hand comes to a jack it can take hold of */
@@ -116,7 +116,7 @@ void rack_init(Rack *r) {
     px += mod->pw + GAP_PX;
   }
   for (int i = 0; i < RACK_MAX_CABLES; i++) r->cable[i].jack[0] = r->cable[i].jack[1] = -1;
-  for (int h = 0; h < 2; h++) { r->hold[h].cable = -1; r->twist[h].cable = -1; r->hover[h] = -1; }
+  for (int h = 0; h < 2; h++) { r->hold[h].cable = -1; r->slide[h].cable = -1; r->hover[h] = -1; }
   r->nseen = -1;
 }
 
@@ -154,7 +154,7 @@ static void remove_cable(Rack *r, int c) {
   r->cable[c].jack[END_OUT] = r->cable[c].jack[END_IN] = -1;
   for (int h = 0; h < 2; h++) {
     if (r->hold[h].cable == c) r->hold[h].cable = -1;
-    if (r->twist[h].cable == c) r->twist[h].cable = -1;
+    if (r->slide[h].cable == c) r->slide[h].cable = -1;
   }
 }
 
@@ -363,24 +363,16 @@ static void follow_fez(Rack *r, const FezSynth *s) {
 
 static void buzz(Rack *r, int h, XrBuzz b) { if (b.amplitude > r->buzz[h].amplitude) r->buzz[h] = b; }
 
-/* How far a hand turned between two looks about the way the controller points: the wrist's twist, in radians, clockwise
-   as you look along the controller (as a key turns in a lock). Only that part of the turn counts, so swinging the arm
-   about does not move the weight, and it reads the same however the hand comes at the rack.
-   The turn between the two looks is to x from^-1 (a quaternion: the room's axis it turns about, scaled by the sine of half
-   the angle, and the cosine of half the angle); its part about the pointing axis is twice the angle of (that axis's share,
-   the cosine). The grip pose points along its -Z (OpenXR's convention: along the controller's handle, forward). */
-static float twist_step(Quat from, Quat to) {
-  Quat d = q_mul(to, q_conj(from));
-  if (d.w < 0) { d.x = -d.x; d.y = -d.y; d.z = -d.z; d.w = -d.w; }   /* the same turn, the short way round */
-  V3 ahead = quat_rotate(to, v3(0, 0, -1));
-  return 2 * atan2f(v3_dot(v3(d.x, d.y, d.z), ahead), d.w);
-}
+/* How far a hand moved to the right (along the faceplate) between two looks, in metres; to the left is negative. Only
+   that part of the move counts, so the hand can drift toward the rack, away from it, or up and down without moving
+   the weight, and the wrist can turn as it likes. */
+static float slid(const Rack *r, V3 from, V3 to) { return v3_dot(v3_sub(to, from), r->right); }
 
-/* The detent: a weight is held at 0 for DETENT of turn either side. "raw" counts the turn with that width added back,
-   so turning back the way you came always undoes what you did. */
-static float raw_of(int w) { return w > 0 ? w + DETENT * PER_RADIAN : w < 0 ? w - DETENT * PER_RADIAN : 0; }
+/* The detent: a weight is held at 0 for DETENT of movement either side. "raw" counts the movement with that width added
+   back, so moving back the way you came always undoes what you did. */
+static float raw_of(int w) { return w > 0 ? w + DETENT * PER_METRE : w < 0 ? w - DETENT * PER_METRE : 0; }
 static int weight_of(float raw) {
-  float d = DETENT * PER_RADIAN, w = raw > d ? raw - d : raw < -d ? raw + d : 0;
+  float d = DETENT * PER_METRE, w = raw > d ? raw - d : raw < -d ? raw + d : 0;
   return w > 32767 ? 32767 : w < -32768 ? -32768 : (int)lroundf(w);
 }
 
@@ -457,21 +449,24 @@ static void pull_out(Rack *r, FezSynth *s, int h) {
   buzz(r, h, BUZZ_PULL);
 }
 
-/* The trigger pulled at a plug that holds a weight: from now until it is let go, the wrist's turn is that weight. */
-static void start_twist(Rack *r, int h, int j, const XrHand *hand) {
+/* The trigger pulled at a plug that holds a weight: from now until it is let go, moving the hand right raises that
+   weight and moving it left lowers it, from wherever the hand was when the trigger was pulled. The whole range is
+   within one comfortable sweep of the arm, so there is no need to let go and take hold again to go further. */
+static void start_slide(Rack *r, int h, int j, const XrHand *hand) {
   int c = cable_at(r, j);
-  if (c < 0 || r->cable[c].jack[END_IN] != j || !carries_weight(r, c) || r->twist[1 - h].cable == c) return;
-  RackTwist *t = &r->twist[h];
+  if (c < 0 || r->cable[c].jack[END_IN] != j || !carries_weight(r, c) || r->slide[1 - h].cable == c) return;
+  RackSlide *t = &r->slide[h];
   t->cable = c;
-  t->last = hand->rot;
+  t->last = hand->pos;
   t->raw = raw_of(r->cable[c].w);
 }
 
-static void twist(Rack *r, FezSynth *s, int h, const XrHand *hand) {
-  RackTwist *k = &r->twist[h];
-  k->raw += twist_step(k->last, hand->rot) * PER_RADIAN;         /* turned since the last look */
-  k->last = hand->rot;
-  float limit = 32768 + DETENT * PER_RADIAN;                       /* past the ends, turning further does nothing */
+static void slide(Rack *r, FezSynth *s, int h, const XrHand *hand) {
+  RackSlide *k = &r->slide[h];
+  k->raw += slid(r, k->last, hand->pos) * PER_METRE;              /* moved since the last look */
+  k->last = hand->pos;
+  float limit = 32768 + DETENT * PER_METRE;                        /* past the ends, moving further does nothing, */
+                                                                   /* and moving back changes the weight at once */
   if (k->raw > limit) k->raw = limit;
   if (k->raw < -limit) k->raw = -limit;
   Cable *cb = &r->cable[k->cable];
@@ -482,12 +477,12 @@ static void twist(Rack *r, FezSynth *s, int h, const XrHand *hand) {
   cb->w = now;
   commit(r, s, before, nb);                                       /* (the same pairs, a new weight: always fits) */
   int to_zero = now == 0 && was != 0;
-  int across = (now > 0 && was < 0) || (now < 0 && was > 0);      /* (a fast turn can jump the detent in one frame) */
+  int across = (now > 0 && was < 0) || (now < 0 && was > 0);      /* (a fast move can jump the detent in one frame) */
   if (to_zero || across) buzz(r, h, BUZZ_ZERO);
   else if (floorf(now / (float)STEP) != floorf(was / (float)STEP)) buzz(r, h, BUZZ_STEP);
 }
 
-int rack_uses_trigger(const Rack *r, int h) { return r->twist[h].cable >= 0; }
+int rack_uses_trigger(const Rack *r, int h) { return r->slide[h].cable >= 0; }
 
 /* ---------------------------------------------------------------- each frame */
 
@@ -500,7 +495,7 @@ void rack_update(Rack *r, FezSynth *s, const XrHand hands[2], double now_ms) {
   if (fez_changed(r, s)) { follow_fez(r, s); look(r, s); }
 
   /* 2) the hands: what each could act on; the grip takes hold of a plug or makes a cable, and lets go; the trigger
-        pulled at a plug that holds a weight starts turning it, and letting go of the trigger stops */
+        pulled at a plug that holds a weight starts setting it, and letting go of the trigger stops */
   for (int h = 0; h < 2; h++) {
     const XrHand *hand = &hands[h];
     int was = r->squeezing[h], was_pulling = r->pulling[h];
@@ -508,23 +503,23 @@ void rack_update(Rack *r, FezSynth *s, const XrHand hands[2], double now_ms) {
     r->pulling[h] = hand->valid && (was_pulling ? hand->trigger > XR_PRESS_OFF : hand->trigger > XR_PRESS_ON);
     r->hand_at[h] = hand->pos;
     int near = hand->valid ? jack_near(r, h, hand->pos) : -1;
-    int busy = (r->hold[h].cable >= 0 && r->hold[h].jack >= 0) || r->twist[h].cable >= 0;   /* (no new pulses meanwhile) */
+    int busy = (r->hold[h].cable >= 0 && r->hold[h].jack >= 0) || r->slide[h].cable >= 0;   /* (no new pulses meanwhile) */
     if (near >= 0 && near != r->hover[h] && !busy) buzz(r, h, BUZZ_REACH);
     r->hover[h] = near;
     if (r->squeezing[h] && !was && near >= 0 && r->hold[h].cable < 0) take_hold(r, h, near);
     if (!r->squeezing[h] && r->hold[h].cable >= 0) let_go(r, s, h);
-    if (r->pulling[h] && !was_pulling && near >= 0) start_twist(r, h, near, hand);
-    if (!r->pulling[h]) r->twist[h].cable = -1;
+    if (r->pulling[h] && !was_pulling && near >= 0) start_slide(r, h, near, hand);
+    if (!r->pulling[h]) r->slide[h].cable = -1;
   }
 
-  /* 3) a plug held in its jack and pulled away comes out; a weight being turned follows the wrist (while its plug still
+  /* 3) a plug held in its jack and pulled away comes out; a weight being set follows the hand left and right (while its plug still
         holds one: the other hand may have pulled it out) */
   for (int h = 0; h < 2; h++) {
     RackHold *k = &r->hold[h];
     if (k->cable >= 0 && k->jack >= 0 && v3_len(v3_sub(hands[h].pos, r->jack[k->jack].pos)) > PULL) pull_out(r, s, h);
-    RackTwist *t = &r->twist[h];
+    RackSlide *t = &r->slide[h];
     if (t->cable >= 0 && !carries_weight(r, t->cable)) t->cable = -1;
-    if (t->cable >= 0) twist(r, s, h, &hands[h]);
+    if (t->cable >= 0) slide(r, s, h, &hands[h]);
   }
 
   /* 4) what each cable carries, for drawing: the source (times the weight where its plug holds one), or a MIX's sum */
@@ -629,7 +624,7 @@ void rack_draw(const Rack *r, Scene *sc) {
   for (int c = 0; c < RACK_MAX_CABLES; c++) {
     const Cable *k = &r->cable[c];
     if (!k->used) continue;
-    int held = r->hold[0].cable == c || r->hold[1].cable == c || r->twist[0].cable == c || r->twist[1].cable == c;
+    int held = r->hold[0].cable == c || r->hold[1].cable == c || r->slide[0].cable == c || r->slide[1].cable == c;
     for (int end = 0; end < 2; end++) {
       if (k->jack[end] < 0) continue;
       V3 p = v3_add(r->jack[k->jack[end]].pos, v3_scale(r->normal, 0.01f));

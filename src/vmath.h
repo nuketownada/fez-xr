@@ -65,16 +65,6 @@ static inline Mat4 mat_look(V3 pos, V3 target) {
   return r;
 }
 
-/* Quaternions turn things. q_mul(a, b) turns by b, then by a; q_conj undoes a unit quaternion's turn. */
-static inline Quat q_mul(Quat a, Quat b) {
-  Quat r = { a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-             a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-             a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-             a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z };
-  return r;
-}
-static inline Quat q_conj(Quat q) { Quat r = { -q.x, -q.y, -q.z, q.w }; return r; }
-
 /* A point turned by a unit quaternion (for the controllers' axes). */
 static inline V3 quat_rotate(Quat q, V3 v) {
   V3 u = v3(q.x, q.y, q.z);

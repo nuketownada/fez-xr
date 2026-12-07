@@ -284,7 +284,7 @@ int main(int argc, char **argv) {
     SDL_LockMutex(lock);
     desk.peak = out_peak;
     rack_update(&rack, &synth, xr.hand, (double)now);
-    XrHand played[2] = { xr.hand[0], xr.hand[1] };                /* a trigger turning a weight on the rack is not the theremin's */
+    XrHand played[2] = { xr.hand[0], xr.hand[1] };                /* a trigger setting a weight on the rack is not the theremin's */
     for (int h = 0; h < 2; h++) if (rack_uses_trigger(&rack, h)) played[h].trigger = 0;
     controllers(played, &th, (double)now);
     lorenz_update(&lz, &synth, xr.hand, (double)now);

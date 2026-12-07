@@ -21,12 +21,14 @@
        page is.
      - grip a plug: you hold it. Pull it away to unplug it, and carry it to another jack.
    And with the trigger:
-     - pull the trigger at a plug that holds a weight, and turn your wrist as you would turn a knob (clockwise is more)
-       until you let go: a ring round the plug shows the weight, magenta for more and red for less, as FEZ's weight bars
-       are. Every 4096 (an eighth of full scale) is a small tick in the hand; 0 is a firmer one, and the weight stays at
-       0 for a couple of degrees past it, a detent, so 0 is easy to find. The turn is the controller's own, about the
-       way it points, so it reads the same however the hand comes at the rack. While the rack has a hand's trigger,
-       nothing else hears it (main.c keeps it from the theremin).
+     - pull the trigger at a plug that holds a weight, and move your hand right for more or left for less (along the
+       faceplate), until you let go: 20 cm takes it from 0 to either end, so the whole range is in one sweep of the
+       arm and there is no letting go and taking hold again, as there was when it was set by turning the wrist. A
+       ring round the plug shows the weight, magenta for more and red for less, as FEZ's weight bars are. Every 4096
+       (an eighth of full scale) is a small tick in the hand; 0 is a firmer one, and the weight stays at 0 for 5 mm
+       past it, a detent, so 0 is easy to find. Only left and right count: toward the rack, away, up, down and the
+       wrist's turn leave it alone. While the rack has a hand's trigger, nothing else hears it (main.c keeps it from
+       the theremin).
 
    The rack never keeps routes of its own: FEZ's list is what plays. Each change of cable or weight is written to FEZ at
    once (fez_set_route, fez_remove_route), and when FEZ's list changes some other way (a patch loaded, the word ROUTE in
@@ -78,10 +80,10 @@ typedef struct {
 } RackHold;
 
 typedef struct {
-  int cable;                     /* the cable whose weight this hand's trigger is turning, or -1 */
-  Quat last;                     /* the hand's turn at the last look */
-  float raw;                     /* the weight with the detent's width added back (see rack.c, twisting) */
-} RackTwist;
+  int cable;                     /* the cable whose weight this hand's trigger is setting, or -1 */
+  V3 last;                       /* where the hand was at the last look */
+  float raw;                     /* the weight with the detent's width added back (see rack.c, raw_of) */
+} RackSlide;
 
 typedef struct {
   /* where it is: the faceplate's middle, and its directions (unit vectors): along it to the right, up it, out of it toward you */
@@ -98,7 +100,7 @@ typedef struct {
   int pulling[2];                /* each trigger is held (the same) */
   int hover[2];                  /* the jack each hand could take hold of (or put its plug into), or -1 */
   RackHold hold[2];
-  RackTwist twist[2];
+  RackSlide slide[2];
   V3 hand_at[2];                 /* where each hand is: a carried end is drawn there */
   XrBuzz buzz[2];                /* this frame's pulse for each hand, for main.c to play (amplitude 0: none) */
 } Rack;
@@ -114,7 +116,7 @@ int  rack_routes(const Rack *r, RackRoute *out);
 int  rack_source_jack(const Rack *r, int src);
 int  rack_dest_jack(const Rack *r, int addr);
 int  rack_unit_jack(const Rack *r, int kind, int unit, int k);
-/* The rack is using this hand's trigger (to turn a weight): main.c keeps it from the theremin. */
+/* The rack is using this hand's trigger (to set a weight): main.c keeps it from the theremin. */
 int  rack_uses_trigger(const Rack *r, int hand);
 
 #endif
