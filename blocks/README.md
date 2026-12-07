@@ -1,54 +1,78 @@
-# Writing blocks by voice: the helper, and the test bench
+# FEZ by voice: the helper, and the test bench
 
-An experiment (Josh and Ada, 6 Dec 2026): in the headset, the player says what they want a block to do ("play a random
-note from C minor every fourth time"), a model writes the block, FEZ checks it, and the player sees it and
-says yes before it plays. The player says what they want to hear, never the code word by word (Josh, 6 Dec 2026).
-Speech will be turned into text on this machine, by a local model such as whisper.cpp, never by a hosted service
-(Josh, 6 Dec 2026). Only the text, the patch and FEZ's manual go to the model that writes the block. The whole patch goes, not the block alone, so
-that the player need not explain it: "another block counts the steps in S15, so only read it" is there to see (Josh, 7 Dec 2026).
+An experiment (Josh and Ada, 6 and 7 Dec 2026): in the headset, the player says what they want to hear ("add a lead on the mod
+voice"), a model writes the changes to the patch, FEZ tries them, and the player sees them and says yes before they go in. The
+player says what they want to hear, never the code word by word (Josh, 6 Dec 2026). Speech is turned into text on this machine,
+by whisper.cpp, never by a hosted service (Josh, 6 Dec 2026). Only the text, the patch and FEZ's manual go to the model.
+
+It began with one block: the model was given a block and wrote it again. Then the whole patch went along, so that the player
+need not explain it ("another block counts the steps in S15, so only read it"), and now the answer is changes to the whole patch
+(Josh, 7 Dec 2026): the lines of the patch file that are to be different, and `remove` lines. `src/changes.h` has the form, and
+why they are not simply loaded.
 
 `nix run .#talk` is the whole thing, in the headset: src/talk.h says how it works there. This directory has the helper it
-runs, and the test bench that came first, to find out whether a small model writes good blocks and whether it can be heard.
+runs, and the test bench that came first, to find out how well a model does it and whether it can be heard.
 
-    helper.py       what fez-xr runs: sound in, Whisper, the block writer, a block out (test_helper.py tests it)
+    helper.py       what fez-xr runs: sound in, Whisper, the patch writer, changes out (test_helper.py tests it)
     prompt.py       FEZ's words, told to Whisper before it listens
-    fez_block.c     build/fez-block: compiles a block with FEZ's own compiler, runs it 64 times on a quiet synth, with the rest
-                    of its patch playing round it, and reports what it wrote, run by run (or FEZ's error) as one line of JSON
-    blockwriter.py  one request: FEZ's manual, the patch, the block now and the request to the model; its block to fez-block; if
-                    FEZ refuses it, FEZ's error back to the model for one more try
-    cases.py        twenty requests, six of which only the rest of the patch can answer, each with a check of what the block does when it runs (not how it is written),
-                    and a reference block of ours that passes it
-    eval.py         every case through a model, scored, with a report of every block in results/
+    fez_play.c      build/fez-play: puts changes into a patch with the code the headset uses (src/changes.c), plays it on a quiet
+                    synth, and reports the notes, when they came and how the registers went (or what is wrong) as JSON
+    patchwriter.py  one request: FEZ's manual, the patch and the request to the model; its changes to fez-play; if FEZ refuses
+                    them, FEZ's error back to the model for one more try
+    cases.py        27 requests, each with a check of what is heard (not how it was done), and changes of ours that pass it; and
+                    a performance, eight requests that build on each other
+    eval.py         every case through a model, scored, with a report of every answer in results/
     speech.txt      the first fourteen of the requests as a person would say them, to read aloud (`fez-xr --record`, below)
     transcribe.py   what was recorded through whisper.cpp, on this machine, scored against the lines
 
 ## Running it
 
     nix develop .#blocks              # Python with Anthropic's SDK, FEZ, and FEZ's manual (FEZ_MANUAL)
-    make blocks                       # build/fez-block
-    python3 blocks/eval.py --reference                     # the checks against our own blocks: no model, no cost
-    python3 blocks/blockwriter.py "make the bells an octave lower" --block some-block.fez
-    python3 blocks/eval.py                                 # Haiku and Sonnet, every case once
+    make blocks                       # build/fez-play
+    python3 blocks/eval.py --reference                     # the checks against our own changes: no model, no cost
+    python3 blocks/patchwriter.py "make the bells an octave lower" --patch some-patch.fez
+    python3 blocks/eval.py                                 # the model the headset uses, every case once
+    python3 blocks/eval.py --performance                   # the eight requests, one after the other
     python3 blocks/eval.py --models haiku:medium,opus:low:fast --trials 3     # a model, how hard it thinks, and how (see eval.py)
 
-`blockwriter.py` and `eval.py` call Anthropic's API, which needs a key: `ANTHROPIC_API_KEY` in the environment, or a
+`patchwriter.py` and `eval.py` call Anthropic's API, which needs a key: `ANTHROPIC_API_KEY` in the environment, or a
 profile from `ant auth login`. Every case once costs about 2 cents on Haiku, 25 on Sonnet, 50 on Opus and
 a dollar on Opus in its fast mode. `eval.py` prints
 an estimate for each run, worked out from the tokens the API reports.
 
 ## What the scores mean
 
-Each case comes out one of three ways: right first time; right after FEZ's complaint went back to the model (it did
-not compile, or it faulted); or wrong. "Right" means FEZ ran the block and it did what was asked, by the case's check:
-the notes in the scale asked for, one run in four played, a route of about the weight asked for. A check allows what a
-musician would accept (steps counted from 0 or from 1, FEZ's quantiser or arithmetic for a scale), and
-`eval.py --reference` makes sure our own block for each case passes, so a wrong check is found before it marks a
-model down. The report beside the table has every block the model wrote, to read: a check sees what a block does, not
-whether it is written as a person would want to read it.
+Each request comes out one of three ways: right first time; right after FEZ's complaint went back to the model (a name that is
+not there, a block that did not compile, or that faulted); or wrong. "Right" means FEZ played the patch with the changes in and
+what was asked for is heard, by the case's check: the notes in the scale asked for, one beat in four played, the other parts as
+they were. A check allows what a musician would accept (steps counted from 0 or from 1, the sequencer or code), and
+`eval.py --reference` makes sure our own changes for each case pass, and that changing nothing does not. The report beside the
+table has every answer, to read: a check hears what a patch does, not whether it is written as a person would want to read it.
 
 Some requests are written as speech recognition might hear them, on purpose: "cut off", "dry of" for DRIVE, "L F O".
 
-## The whole patch, and which model is quickest (7 Dec 2026)
+## Changes to the whole patch (7 Dec 2026)
+
+Opus 5.5 at low effort in its fast mode, typed, not spoken:
+
+| | right first time | median time | 9 in 10 under | a request |
+|---|---|---|---|---|
+| the 27 cases, three times each (`results/2026-12-07-1540.md`) | 81 of 81 | 1.5 s | 3.5 s | about 3.5 cents |
+| the performance, five times through (`results/2026-12-07-1536.md`) | 40 of 40 | 3.5 s | 5.2 s | about 7 cents |
+
+- **The performance** is Josh's script: kick, bass, bounce, chords, lead, trance gate, delay, riser, from a blank patch with every
+  pulser off. After each request all the parts so far must still be heard.
+- **The instructions were written with these very requests in view.** At the first go 10 of 24 of the performance's were right
+  (some of the rest were mistakes in the checks, which took the bass for the kick): the bass went on the mod voice, so there was
+  no voice left for the lead, or the chords became an arpeggio nobody asked for. What the model is told about sharing the two
+  voices and about chords comes from that. So the scores say that it does these things, not how it will do with others.
+- **From voice to changes**: three of Josh's recordings over the drone went through the whole helper, and all three came out
+  right, one of them heard as "nipped that no effort, pulled the cutoff down instead". Nobody has listened to the performance yet,
+  and this has not been tried in the headset.
+
+## One block, given the whole patch, and which model is quickest (7 Dec 2026)
+
+(Before the answer was changes to the whole patch: the model wrote one block again. `git show 2c355e9` has that code.)
 
 Twenty cases, three times each, typed, one request at a time with the models taking turns (`results/2026-12-07-1506.md`). FEZ's
 manual was in the API's cache, as it is in the headset after the first request. "Low" and "medium" are how hard the model thinks

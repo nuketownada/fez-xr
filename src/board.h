@@ -3,8 +3,8 @@
    them, and four more for the pulsers that can run it.
 
    What the hands do, with the grip:
-     - on a block's tile: choose it. It is the editor's block too (there is one choice, the editor's), and the one the
-       voice writes (talk.h)
+     - on a block's tile: choose it. It is the editor's block too (there is one choice, the editor's), and what "this"
+       means to the voice (talk.h)
      - on a pulser's tile: that pulser runs the chosen block, or no longer does, as Ctrl+1 to Ctrl+4 in the editor
    A hand that comes to a tile feels a small pulse.
 

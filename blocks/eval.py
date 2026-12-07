@@ -1,13 +1,15 @@
-"""eval: how well does a model write FEZ blocks? Runs every case in cases.py through blockwriter and scores it.
+"""eval: how well does a model change FEZ patches? Runs every case in cases.py through patchwriter and scores it.
 
-For each case and model it records whether the block FEZ got was right first time, right after FEZ's complaint went
-back to the model (blockwriter's retry), or wrong; then prints a table and writes a report with every block, so a
-person can read what the model did as well as the score.
+For each case and model it records whether the patch was right first time, right after FEZ's complaint went back to the
+model (patchwriter's retry), or wrong; then prints a table and writes a report with every answer, so a person can read what
+the model did as well as the score. `--performance` runs the script in cases.py instead: each request is about the patch the
+one before left, and is right only if all the parts so far are still heard.
 
 Run inside `nix develop .#blocks`, after `make blocks`:
 
     python3 blocks/eval.py --reference                  # no model: check the checks against our reference blocks
-    python3 blocks/eval.py                              # Haiku and Sonnet, every case once
+    python3 blocks/eval.py                              # the model the headset uses, every case once
+    python3 blocks/eval.py --performance --trials 3
     python3 blocks/eval.py --models haiku:low,opus:low:fast --trials 3 --only arpeggio,climb
 
 A model is written name:effort:how, the last two if they are wanted: haiku, sonnet or opus (or a whole model name); how hard
@@ -31,8 +33,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import blockwriter  # noqa: E402
-from cases import CASES, patch_file  # noqa: E402
+import patchwriter  # noqa: E402
+from cases import BLANK, CASES, PERFORMANCE, SECONDS, Playing, hear_all, patch_file  # noqa: E402
 
 NAMES = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
 # List prices in dollars for a million tokens: input, output, reading the cache. Writing the cache costs 1.25 times the
@@ -41,7 +43,7 @@ PRICES = {"claude-haiku-5-5": (0.10, 0.50, 0.01), "claude-sonnet-5-5": (2.00, 10
 
 
 def model_settings(text, effort):
-    """"opus:low:fast" as write_block's arguments."""
+    """"opus:low:fast" as write_changes's arguments."""
     name, level, how = (text.split(":") + ["", ""])[:3]
     model = NAMES.get(name, name)
     options = {}
@@ -62,37 +64,67 @@ def cost(settings, u):
     return times * (u["input"] * i + u["cache_write"] * i * 1.25 + u["cache_read"] * cached + u["output"] * o) / 1e6
 
 
-def judge(case, source):
-    """Run a block through FEZ and the case's check. Returns (verdict, why): verdict "ok" or "wrong"."""
-    if source is None:
-        return "wrong", "no block in the answer"
-    r = blockwriter.check(source, patch_file(case), case.get("number", 0))
-    problem = blockwriter.refusal_from_fez(r) or case["check"](r, source)
-    return ("wrong", problem) if problem else ("ok", "")
+def listen(patch, changes=""):
+    """The patch with the changes in, played: (a Playing, None), or (None, FEZ's complaint)."""
+    r = patchwriter.play(patch, changes, SECONDS)
+    problem = patchwriter.refusal_from_fez(r)
+    return (None, problem) if problem else (Playing(r), None)
+
+
+def judge(case, changes):
+    """What is wrong with the changes by the case's check, or None."""
+    if changes is None:
+        return "no changes in the answer"
+    patch = patch_file(case["patch"])
+    playing, problem = listen(patch, changes)
+    return problem or case["check"](playing, listen(patch)[0])
+
+
+def judge_performance(n, patch, changes):
+    """What is wrong after request n (from 0) of the performance, or None: every part so far must be heard. Also the patch it leaves."""
+    if changes is None:
+        return "no changes in the answer", patch
+    playing, problem = listen(patch, changes)
+    if problem:
+        return problem, patch
+    return "; ".join(f"({k}) {why}" for k, why in hear_all(playing, n + 1)) or None, playing.patch
 
 
 def run_reference(cases):
-    """Our own blocks through the checks: each should pass. A failure here is a mistake in a check or a reference."""
+    """Our own changes through the checks: each should pass, and changing nothing should not. A failure here is a mistake in a
+    check or a reference."""
     bad = total = 0
+
+    def say(name, why):
+        nonlocal bad, total
+        print(f"{name:16} {'wrong' if why else 'ok':5} {why or ''}")
+        total += 1
+        bad += bool(why)
+
     for case in cases:
-        for source in [case["reference"]] + case.get("also", []):
-            verdict, why = judge(case, source)
-            print(f"{case['name']:14} {verdict:5} {why}")
-            total += 1
-            bad += verdict != "ok"
+        for changes in [case["reference"]] + case.get("also", []):
+            say(case["name"], judge(case, changes))
+        if not judge(case, ""):
+            say(case["name"], "passes with nothing changed")
+    patch = patch_file(BLANK)
+    for n, line in enumerate(PERFORMANCE):
+        if n and not judge_performance(n, patch, "")[0]:
+            say(f"performance {n + 1}", "passes with nothing changed")
+        why, patch = judge_performance(n, patch, line["reference"])
+        say(f"performance {n + 1}", why)
     print(f"\n{total - bad} of {total} references pass")
     return 1 if bad else 0
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Score models at writing FEZ blocks.")
-    ap.add_argument("--models", default="haiku,sonnet", help="separated by commas: see above")
+    ap = argparse.ArgumentParser(description="Score models at changing FEZ patches.")
+    ap.add_argument("--models", default="opus:low:fast", help="separated by commas: see above")
     ap.add_argument("--trials", type=int, default=1, help="times to run each case (a model does not answer the same way twice)")
-    ap.add_argument("--effort", default=blockwriter.DEFAULT_EFFORT, help="how hard a model thinks, if it does not say: low, medium, high")
+    ap.add_argument("--effort", default=patchwriter.DEFAULT_EFFORT, help="how hard a model thinks, if it does not say: low, medium, high")
     ap.add_argument("--retries", type=int, default=1)
     ap.add_argument("--only", help="case names, separated by commas")
-    ap.add_argument("--no-patch", action="store_true", help="give the model only the block, not the patch it is in, to see what the patch is worth")
-    ap.add_argument("--reference", action="store_true", help="check the checks against our reference blocks; no model")
+    ap.add_argument("--performance", action="store_true", help="the script, request after request, instead of the cases")
+    ap.add_argument("--reference", action="store_true", help="check the checks against our own changes; no model")
     ap.add_argument("--heard", metavar="FILE:MODEL:SET", help="instead of the typed requests, what Whisper heard: a file from "
                     "transcribe.py --out, the Whisper model and the set, such as heard.json:small.en:drone")
     ap.add_argument("--report", default=os.path.join(HERE, "results"), help="directory for the report")
@@ -108,30 +140,39 @@ def main():
 
     import anthropic
     client = anthropic.Anthropic()
-    manual = blockwriter.manual_text(os.environ["FEZ_MANUAL"])
+    manual = patchwriter.manual_text(os.environ["FEZ_MANUAL"])
     models = a.models.split(",")
     settings = {m: model_settings(m, a.effort) for m in models}
 
-    def ask(model, case):
-        return blockwriter.write_block(client, case["request"], case.get("block", ""), None if a.no_patch else patch_file(case),
-                                       case.get("number", 0), retries=a.retries, manual=manual, **settings[model])
+    def ask(model, request, patch, chosen=0):
+        return patchwriter.write_changes(client, request, patch, chosen, retries=a.retries, manual=manual, **settings[model])
 
-    spent = {m: cost(settings[m], ask(m, cases[0])["usage"]) for m in models}     # the one that is not counted (but is paid for)
+    # the one that is not counted (but is paid for)
+    spent = {m: cost(settings[m], ask(m, cases[0]["request"], patch_file(cases[0]["patch"]))["usage"]) for m in models}
     rows, lines = [], []
+
+    def note(model, name, request, r, why):
+        """One answer, scored: right first time, right after FEZ's complaint, or wrong."""
+        score = "wrong" if why else "first" if r["attempts"] == 1 else "retry"
+        rows.append((model, name, score, r))
+        spent[model] += cost(settings[model], r["usage"])
+        print(f"{model:18} {name:16} {score:6} {r['seconds']:5.1f} s  {why or ''}", flush=True)
+        lines.extend([f"### {name} - {model} - {score}, {r['seconds']:.1f} s", "", f"> {request}", "", r["summary"], "",
+                      "```", (r["changes"] or "(none)").rstrip(), "```", ""] + ([f"Wrong: {why}", ""] if why else []))
+
     for t in range(a.trials):
+        if a.performance:
+            for model in models:
+                patch = patch_file(BLANK)
+                for n, line in enumerate(PERFORMANCE):
+                    r = ask(model, line["request"], patch)
+                    why, patch = judge_performance(n, patch, r["changes"])
+                    note(model, f"performance {n + 1}", line["request"], r, why)
+            continue
         for case in cases:
             for model in models:
-                r = ask(model, case)
-                verdict, why = judge(case, r["source"])
-                # right first time, right after FEZ's complaint, or wrong
-                score = ("first" if r["attempts"] == 1 else "retry") if verdict == "ok" else "wrong"
-                rows.append((model, case["name"], score, r))
-                spent[model] += cost(settings[model], r["usage"])
-                print(f"{model:18} {case['name']:14} {score:6} {r['seconds']:5.1f} s  {why}", flush=True)
-                lines += [f"### {case['name']} - {model} - {score}, {r['seconds']:.1f} s", "", f"> {case['request']}", "",
-                          r["summary"], "", "```", (r["source"] or "(none)").rstrip(), "```", ""]
-                if why:
-                    lines += [f"Wrong: {why}", ""]
+                r = ask(model, case["request"], patch_file(case["patch"]), case.get("chosen", 0))
+                note(model, case["name"], case["request"], r, judge(case, r["changes"]))
 
     # the table: for each model, how many came out right first time, after the retry, and wrong, and how long they took: the
     # middle one, and the one that nine in ten were quicker than. Tokens are what it wrote, its thinking with them.
@@ -151,7 +192,7 @@ def main():
     stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
     path = os.path.join(a.report, f"{stamp}.md")
     with open(path, "w") as f:
-        f.write(f"# Block writing, {stamp}\n\n{len(cases)} cases, {a.trials} trial(s) each, {a.retries} retry, {a.effort} effort unless it says.{' The block alone, without its patch.' if a.no_patch else ''}{' Requests as heard: ' + os.path.basename(a.heard) if a.heard else ''}\n\n")
+        f.write(f"# Changing patches, {stamp}\n\n{'The performance' if a.performance else str(len(cases)) + ' cases'}, {a.trials} trial(s) each, {a.retries} retry, {a.effort} effort unless it says.{' Requests as heard: ' + os.path.basename(a.heard) if a.heard else ''}\n\n")
         f.write("\n".join(summary) + "\n\n" + "\n".join(lines))
     print(f"\nreport: {os.path.relpath(path)}")
     return 0

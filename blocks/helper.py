@@ -1,22 +1,23 @@
-"""helper: hears what the player said and writes the block, for fez-xr --talk (src/talk.h has the whole picture).
+"""helper: hears what the player said and writes the changes to the patch, for fez-xr --talk (src/talk.h has the whole picture).
 
 fez-xr runs this program and talks to it over its standard input and output. Each message is a line with numbers in it,
 then as many bytes as the line says:
-  in    ask ID BLOCK N P M  N bytes of the block's text, P of the whole patch, as FEZ saves one, and M of sound (16 kHz,
-                            one channel, 16 bit)
+  in    ask ID BLOCK P C M  BLOCK is the one the player has chosen. P bytes of the whole patch, as FEZ saves one, C of the
+                            changes on show that the player is talking about (0: none), and M of sound (16 kHz, one
+                            channel, 16 bit)
   out   heard ID N          the words
-        block ID N M        what the new block does, in a sentence (N), and the block (M)
+        changes ID N M      what the changes do, in a sentence (N), and the changes (M), as src/changes.h has them
         error ID N          what went wrong, for the player to read (ID 0: not about one request)
 
 Whisper turns the sound into words on this machine (whisper.cpp): the sound goes nowhere else, and its file is deleted as
-soon as it has been heard. The words, the patch and FEZ's manual go to the model (blockwriter.py), which needs an API
+soon as it has been heard. The words, the patch and FEZ's manual go to the model (patchwriter.py), which needs an API
 key: ANTHROPIC_API_KEY, or a profile from `ant auth login`.
 
 Each request has a thread of its own, so one that is slow and has been given up does not hold up the next.
 
 What it needs, from the environment (the flake sets them all: `nix run .#talk`):
   WHISPER_MODEL   whisper.cpp's model file, ggml-base.en.bin      FEZ_MANUAL   FEZ's docs/manual.html
-  FEZ_BLOCK       the block checker, if not build/fez-block       whisper-cli  on the PATH
+  FEZ_PLAY        what tries the changes, if not build/fez-play   whisper-cli  on the PATH
 """
 
 import os
@@ -31,7 +32,7 @@ import wave
 
 import anthropic
 
-import blockwriter
+import patchwriter
 from prompt import WHISPER_PROMPT
 
 OUT = threading.Lock()
@@ -75,8 +76,8 @@ def hear(sound):
     return short(re.sub(r"\[[^]]*\]|\([^)]*\)|\*[^*]*\*", " ", run.stdout))     # (it writes [BLANK_AUDIO], (music) and the like)
 
 
-def answer(client, manual, number, block, current, patch, sound):
-    """One request, from the sound to a block or an error."""
+def answer(client, manual, number, chosen, patch, pending, sound):
+    """One request, from the sound to changes or an error."""
     try:
         began = time.monotonic()
         words = hear(sound)
@@ -84,16 +85,15 @@ def answer(client, manual, number, block, current, patch, sound):
             return send("error", number, "I did not hear any words.")
         send("heard", number, words)
         heard_in = time.monotonic() - began
-        r = blockwriter.write_block(client, words, current, patch, block, manual=manual, clean=ascii_only)
+        r = patchwriter.write_changes(client, words, patch, chosen, pending, manual=manual, clean=ascii_only)
         print(f"helper: heard in {heard_in:.1f} s, written in {r['seconds']:.1f} s, {r['attempts']} attempt(s)", file=sys.stderr)
-        if r["source"] is None:
-            send("error", number, short(r["summary"]) or "No block came back.")
-        elif blockwriter.refusal_from_fez(r["check"]):
-            send("error", number, short("No block that FEZ takes: " + blockwriter.refusal_from_fez(r["check"])))
-        elif r["source"].strip() == current.strip():
-            send("error", number, short(r["summary"]))             # nothing changed: the sentence says why
+        problem = r["played"] and patchwriter.refusal_from_fez(r["played"])
+        if problem:
+            send("error", number, short("No changes that FEZ takes: " + problem))
+        elif not r["changes"]:
+            send("error", number, short(r["summary"]) or "No changes came back.")       # the sentence says why
         else:
-            send("block", number, short(r["summary"]), r["source"])
+            send("changes", number, short(r["summary"]), r["changes"])
     except anthropic.AuthenticationError:
         send("error", number, "The API key was refused.")
     except anthropic.APIConnectionError:
@@ -108,14 +108,14 @@ def answer(client, manual, number, block, current, patch, sound):
 
 
 def main():
-    manual = blockwriter.manual_text(os.environ["FEZ_MANUAL"])
+    manual = patchwriter.manual_text(os.environ["FEZ_MANUAL"])
     client = anthropic.Anthropic(timeout=45, max_retries=1)
     read = sys.stdin.buffer
     while line := read.readline():
-        _, number, block, n, p, m = line.split()
-        current, patch = (read.read(int(size)).decode("ascii", "replace") for size in (n, p))
+        _, number, chosen, p, c, m = line.split()
+        patch, pending = (read.read(int(size)).decode("ascii", "replace") for size in (p, c))
         sound = read.read(int(m))
-        threading.Thread(target=answer, args=(client, manual, int(number), int(block), current, patch, sound), daemon=True).start()
+        threading.Thread(target=answer, args=(client, manual, int(number), int(chosen), patch, pending, sound), daemon=True).start()
 
 
 if __name__ == "__main__":

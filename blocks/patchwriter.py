@@ -1,0 +1,232 @@
+"""patchwriter: turn what a player asks for, in plain words, into changes to the FEZ patch they are playing.
+
+This is the part of FEZ by voice that writes (see README.md here). In the headset, speech recognition running on this
+machine turns what the player says into text; the text comes here.
+
+How one request goes:
+  1) The model is given FEZ's whole manual (the language, every word, every register), the whole patch as it plays now (as
+     FEZ saves one), and what the player asked for. It answers with a sentence saying what it did, and the lines of the patch
+     that are to be different (src/changes.h has the form). It can change anything a patch holds: registers, routes, pulsers,
+     and the code in the blocks.
+  2) The changes are tried with FEZ itself: build/fez-play puts them into the patch and plays it on a quiet synth (see
+     fez_play.c). The model can be wrong; FEZ cannot.
+  3) If FEZ refuses them (a name that is not there, a block that does not compile, or that faults when it runs), FEZ's own
+     error goes back to the model, and it tries again, up to `retries` times.
+Nothing here plays anything: in the headset the player sees the changes and says yes first.
+
+Run inside `nix develop .#blocks` (which supplies the SDK and FEZ's manual), after `make blocks`:
+
+    python3 blocks/patchwriter.py "four on the floor kick at 138" [--patch FILE] [--chosen N] [--model MODEL]
+
+The API key comes from the environment as the SDK finds it: ANTHROPIC_API_KEY, or a profile from `ant auth login`.
+"""
+
+import argparse
+import html
+import json
+import os
+import re
+import subprocess
+import tempfile
+import time
+
+import anthropic
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CHECKER = os.environ.get("FEZ_PLAY") or os.path.join(HERE, "..", "build", "fez-play")
+BLANK = "FEZ PATCH 5\nname (blank)\nlevel 16384\n" + "".join(f"pulser {i} on 0 rate 120\n" for i in range(4))
+
+# Opus, thinking little, in its fast mode: the quickest of those tried, and the most often right (README.md has the scores and
+# what each costs; Josh, 7 Dec 2026).
+DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_EFFORT = "low"                    # how hard it thinks before it answers: low, medium, high ... More is slower
+DEFAULT_OPTIONS = {"speed": "fast"}       # only for DEFAULT_MODEL: not every model has a fast mode
+
+# What the model is told about its job. FEZ's manual follows it (see system_prompt), so this part only has to say what
+# is special about changing a patch for someone in a headset.
+INSTRUCTIONS = """\
+You change the patch of FEZ, a small synthesiser programmed in a Forth-like language, while someone plays it. FEZ's whole \
+manual is below: the language, every word and every register. Use only what the manual has; FEZ has nothing else.
+
+The player is wearing a VR headset. They say what they want to hear, and you change the patch so that they hear it. Their \
+words come from speech recognition, so a name may be misheard (\"cut off\" for CUTOFF, \"dry of\" for DRIVE, \"L F O\" for \
+LFO): read them as a musician would mean them. They describe music, not code.
+
+You are given the whole patch as it is now, as FEZ saves it: a line for each pulser, for each register that is not at its \
+default (reg; the manual's register list has the defaults), for each route of the modulation matrix, for the automaton and \
+the Lorenz attractor, then the source of every block that has any. BPn is the mask of pulsers that run block n.
+
+Answer with one plain sentence saying what you did, for the player to read, then the changes in a fenced code block, and \
+nothing else. The changes are only the lines of the patch that are to be different, each in the patch's own form:
+
+Adds a hi-hat on the offbeats, and opens the filter a little.
+```
+reg CUTOFF 15000
+pulser 1 on 1 rate 276
+route LZX FOLD 9000
+reg BP4 2
+block 4
+> \\ offbeat hat
+> ...
+remove route LFO CUTOFF
+remove block 7
+remove reg DRIVE
+```
+- What you do not name stays exactly as it is, and plays on.
+- A block is always given whole: its new source replaces the old. Each line of it starts with "> ".
+- remove takes a route out, empties a block, or puts a register back to its default. Only those three can be removed. To stop \
+a pulser, turn it off.
+- Writing GATE, CASTEP, RUN and the like with a reg line makes that happen once, now.
+- If FEZ cannot do what they ask, say so in the sentence and leave the code block empty.
+
+How to change a patch well:
+- Change as little as does it. Keep what plays playing, and keep blocks' comments where they still hold.
+- Set a register with a reg line if it only needs a value. Write code only for what has to change as it plays.
+- A block that writes a register each time it runs wins over a reg line. Look for that first, and change the block instead.
+- Put a new part in an empty block, and wire it: nothing runs a block until its BPn names a pulser that is on.
+- FEZ has two voices, each playing one note at a time, so think which part goes where. Parts that fall in each other's gaps, \
+as a bass between the kicks, take turns on the main voice, best in one block, which sets the sound for each note. Keep the \
+mod voice for a part that sounds over those, such as a lead or a drone.
+- A chord progression moves the parts that are there: the bass plays each chord's root. Add an arpeggio only if they ask for one.
+- When they name something the patch has (the counter, the bass line, the lead), find which block or register it is. They \
+also have one block chosen, which they are looking at: \"this\" or \"it\" may mean that one.
+- A part that has to stay in time with another follows the same count: read the step count another block keeps in a scratch \
+register (S0 to S15), do not advance it twice, and do not use a scratch register that something else uses.
+- When you start a beat, make room for what will be asked next: run the block in sixteenth notes, and keep a count of the \
+steps of a four bar loop (0 to 63) in a scratch register, with a comment saying so.
+- If a rhythm needs finer steps than the pulser has, change the pulser and every block that counts on it, so that they all \
+still play in time.
+- For \"more\", \"less\", \"twice as fast\" or \"as it is now\", start from the values in the patch.
+
+Rules for a block:
+- At most 128 tokens (slots), and 1278 characters. There are no negative numbers to type in code: write 5 NEG for -5. (A reg \
+or route line can have -5.)
+- SKIP skips the next token when the flag is 0, so "flag SKIP EXIT" leaves the block when the flag is true. A jump to a \
+label (1 JZ ... 1 L) is harder to get wrong.
+- Begin with a short comment line saying what the block does, as FEZ's own examples do."""
+
+
+def manual_text(path):
+    """FEZ's manual as plain text: the HTML taken off, tables kept as lines. The chapter on the handheld (the buttons
+    of a games console) is left out: it is about another way of playing, not the language."""
+    page = open(path, encoding="utf-8").read()
+    page = re.sub(r"(?s)<(script|style)[^>]*>.*?</\1>", "", page)
+    start, end = page.find('id="handheld-h"'), page.find('id="patches-h"')
+    if 0 <= start < end:
+        page = page[:page.rfind("<", 0, start)] + page[page.rfind("<", 0, end):]
+    page = re.sub(r"</t[dh]>", "  ", page)                                   # a table's cells, apart
+    # The word reference's names and stack pictures, apart from what follows them. Only those spans: every token of the
+    # manual's code is in a span too (for its colour), and the code must keep its own spacing, since a model copies it.
+    page = re.sub(r'(<span class="(?:name|stack)">[^<]*)</span>', r"\1  ", page)
+    page = re.sub(r"<br\s*/?>|</(p|tr|li|h[1-6]|div|pre)>", "\n", page)      # its rows and paragraphs, a line each
+    text = html.unescape(re.sub(r"<[^>]+>", "", page))
+    return re.sub(r"\n\s*\n+", "\n\n", text).strip()
+
+
+def system_prompt(manual):
+    """The instructions and the manual, marked for caching: they are the same for every request, so after the first
+    the API reads them from its cache at a tenth of the price."""
+    return [{"type": "text", "text": INSTRUCTIONS + "\n\n<manual>\n" + manual + "\n</manual>",
+             "cache_control": {"type": "ephemeral"}}]
+
+
+def play(patch, changes="", seconds=16):
+    """Ask FEZ: build/fez-play puts the changes into the patch and plays it (see fez_play.c). Returns its answer as a dict."""
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = [os.path.join(tmp, name) for name in ("patch.fez", "changes")]
+        for path, text in zip(paths, (patch, changes)):
+            with open(path, "w") as f:
+                f.write(text)
+        out = subprocess.run([CHECKER, "--seconds", str(seconds), "--changes", paths[1], paths[0]], stdout=subprocess.PIPE, text=True, check=True).stdout
+    return json.loads(out)
+
+
+def refusal_from_fez(result):
+    """FEZ's complaint about the changes, in a sentence, or None if it has none."""
+    if not result["ok"]:
+        return f"FEZ would not take the changes: {result['error']}."
+    if result["faults"]:
+        return "FEZ took the changes, but then " + " and ".join(f"block {b} faulted when it ran ({why})" for b, why in result["faults"]) + "."
+    return None
+
+
+def parse_answer(text):
+    """The model's sentence and changes, from its answer. The changes are the first fenced code block ("" if it is empty)."""
+    m = re.search(r"```[A-Za-z]*\n(.*?)```", text, re.S)
+    if not m:
+        return text.strip(), None
+    changes = m.group(1).strip()
+    return text[:m.start()].strip(), changes + "\n" if changes else ""
+
+
+def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MODEL, retries=1, manual=None,
+                  effort=DEFAULT_EFFORT, clean=lambda text: text, options=None):
+    """One request, as described at the top, about a patch (the text of a patch file). `chosen` is the block the player has in
+    front of them. `pending` are changes they have on show and have not said yes to: they are saying what to change in those.
+    `clean` is done to the changes before FEZ tries them. `options` are more settings for the API's request, such as
+    {"speed": "fast"} (None: DEFAULT_OPTIONS, if it is the default model).
+    Returns a dict: the summary and changes of the last attempt (changes None if there were none to be found in the answer, ""
+    if it changes nothing), what FEZ made of them, how many attempts it took, the tokens used and how long it took."""
+    manual = manual or manual_text(os.environ["FEZ_MANUAL"])
+    if options is None:
+        options = DEFAULT_OPTIONS if model == DEFAULT_MODEL else {}
+    context = f"The patch:\n<patch>\n{patch.strip()}\n</patch>\n\nThe player has block {chosen} chosen.\n"
+    if pending:
+        context += ("\nYou have already offered these changes to it, and they are not in the patch yet:\n```\n" + pending.strip() + "\n```\n"
+                    "What the player says now is about those. Answer with all the changes to the patch above, these included as far as they still hold.\n")
+    messages = [{"role": "user", "content": context + f"\nThe player said: \"{request}\""}]
+    usage = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0}
+    began = time.monotonic()
+    summary, changes, result = "", None, None
+    for attempt in range(1, retries + 2):
+        asked = dict(model=model, max_tokens=16000, system=system_prompt(manual), messages=messages, output_config={"effort": effort})
+        try:
+            response = client.messages.create(**asked, **options)
+        except anthropic.RateLimitError:
+            if "speed" not in options:
+                raise
+            options = {}                  # the fast mode has a limit of its own: the usual speed is better than no answer
+            response = client.messages.create(**asked)
+        u = response.usage
+        usage["input"] += u.input_tokens
+        usage["cache_write"] += u.cache_creation_input_tokens or 0
+        usage["cache_read"] += u.cache_read_input_tokens or 0
+        usage["output"] += u.output_tokens
+        if response.stop_reason == "refusal":
+            summary, changes, result = "(the model declined)", None, None
+            break
+        summary, changes = parse_answer("".join(b.text for b in response.content if b.type == "text"))
+        if changes is None:
+            result, complaint = None, "There was no fenced code block in your answer. Answer in the form asked for."
+        else:
+            changes = clean(changes)
+            result = play(patch, changes)
+            complaint = refusal_from_fez(result)
+        if complaint is None or attempt > retries:
+            break
+        # 3) FEZ's own words go back, and the model tries again. (The whole answer is passed back unchanged, as the
+        #    API expects a conversation to be.)
+        messages.append({"role": "assistant", "content": response.content})
+        messages.append({"role": "user", "content": complaint + " None of the changes are in the patch. Answer again, with all of them."})
+    return {"summary": summary, "changes": changes, "played": result, "attempts": attempt, "usage": usage,
+            "seconds": time.monotonic() - began}
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Turn a request in plain words into changes to a FEZ patch.")
+    ap.add_argument("request", help="what the player wants, in their words")
+    ap.add_argument("--patch", help="the patch, a .fez file (default: a blank one)")
+    ap.add_argument("--chosen", type=int, default=0, help="the block the player has chosen (default 0)")
+    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--retries", type=int, default=1, help="tries after the first when FEZ refuses the changes")
+    a = ap.parse_args()
+    r = write_changes(anthropic.Anthropic(), a.request, open(a.patch).read() if a.patch else BLANK, a.chosen, model=a.model, retries=a.retries)
+    print(r["summary"])
+    print()
+    print(r["changes"] or "(no changes)")
+    problem = r["played"] and refusal_from_fez(r["played"])
+    print(f"[{a.model}: {r['attempts']} attempt(s), {r['seconds']:.1f} s, {problem or 'FEZ accepts them'}]")
+
+
+if __name__ == "__main__":
+    main()

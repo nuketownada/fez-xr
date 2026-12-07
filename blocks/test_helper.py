@@ -33,13 +33,13 @@ class Model:
 PATCH = "FEZ PATCH 5\npulser 0 on 1 rate 120\nreg BP3 1\nreg BP5 1\nblock 3\n> C4 PITCH !\n> 1 GATE !\nblock 5\n> S0 @ 1 + 16 MOD S0 !\n"
 
 
-def messages(words, model, current="C4 PITCH !\n1 GATE !\n", patch=PATCH):
+def messages(words, model, pending=""):
     """Answer one request, and take the messages it sent apart as fez-xr does: a list of (kind, number, text ...)."""
     out, real = io.BytesIO(), sys.stdout
     helper.hear = lambda sound: words
     sys.stdout = Obj(buffer=out)
     try:
-        helper.answer(model, "the manual", 7, 3, current, patch, b"")
+        helper.answer(model, "the manual", 7, 3, PATCH, pending, b"")
     finally:
         sys.stdout = real
     data, found = out.getvalue(), []
@@ -54,36 +54,42 @@ def messages(words, model, current="C4 PITCH !\n1 GATE !\n", patch=PATCH):
     return found
 
 
-GOOD = "Plays C3 — lower.\n```\n\\ an octave’s drop\nC3 PITCH !\n1 GATE !\n```"
+GOOD = "Plays C3 — lower.\n```\nreg CUTOFF 9000\nblock 3\n> \\ an octave’s drop\n> C3 PITCH !\n> 1 GATE !\n```"
+WRONG = "Oops.\n```\nblock 3\n> 1 %s !\n```"
 
 m = messages("an octave lower", Model(GOOD))
-check([x[:2] for x in m] == [("heard", 7), ("block", 7)], "the words, then the block")
-check(m[-1][2:] == ("Plays C3 - lower.", "\\ an octave's drop\nC3 PITCH !\n1 GATE !\n"), "in characters FEZ's font has")
+check([x[:2] for x in m] == [("heard", 7), ("changes", 7)], "the words, then the changes")
+check(m[-1][2:] == ("Plays C3 - lower.", "reg CUTOFF 9000\nblock 3\n> \\ an octave's drop\n> C3 PITCH !\n> 1 GATE !\n"), "in characters FEZ's font has")
 
-model = Model("Oops.\n```\n1 FOO !\n```", GOOD)
+model = Model(WRONG % "FOO", GOOD)
 m = messages("an octave lower", model)
-check(m[-1][0] == "block" and len(model.asked) == 2 and "FOO" in model.asked[1][-1]["content"], "FEZ's complaint goes back, once")
+check(m[-1][0] == "changes" and len(model.asked) == 2 and "FOO" in model.asked[1][-1]["content"], "FEZ's complaint goes back, once")
 
-m = messages("x", Model("Oops.\n```\n1 FOO !\n```", "Oops.\n```\n1 BAR !\n```"))
-check(m[-1][0] == "error" and "BAR" in m[-1][2], "still wrong: an error, not a block")
+m = messages("x", Model(WRONG % "FOO", WRONG % "BAR"))
+check(m[-1][0] == "error" and "BAR" in m[-1][2], "still wrong: an error, not changes")
 
-m = messages("x", Model("Long.\n```\n" + "\\ " + "x" * 1300 + "\n```", GOOD))
-check(m[-1][0] == "block" and len(m[-1][3]) < 1280, "a block with too much text is sent back")
+model = Model("Oops.\n```\nblock 3\n> DROP\n```", GOOD)
+messages("x", model)
+check(len(model.asked) == 2 and "block 3 faulted" in model.asked[1][-1]["content"], "a block that faults when it runs is sent back")
 
-m = messages("sing", Model("FEZ cannot sing.\n```\nC4 PITCH !\n1 GATE !\n```"))
-check(m[-1] == ("error", 7, "FEZ cannot sing."), "a block that did not change: the sentence says why")
+m = messages("sing", Model("FEZ cannot sing.\n```\n```"))
+check(m[-1] == ("error", 7, "FEZ cannot sing."), "nothing to change: the sentence says why")
 
 model = Model(GOOD)
-messages("an octave lower", model)
+messages("an octave lower", model, pending="reg FOLD 77\n")
 said = model.asked[0][0]["content"]
-check("S0 @ 1 + 16 MOD S0 !" in said and "block 3" in said, "the model is given the whole patch, and which block to write")
-check(messages("x", Model(GOOD), patch="")[-1][0] == "block", "no patch came: the block alone will do")
+check("S0 @ 1 + 16 MOD S0 !" in said and "block 3 chosen" in said and "reg FOLD 77" in said, "the model has the patch, the choice, and what is on show")
+model = Model(GOOD)
+messages("an octave lower", model)
+check("already offered" not in model.asked[0][0]["content"], "with nothing on show, nothing is said of it")
 
-# the checker plays the patch round the block: a counter in another block counts, once for each run here
-r = helper.blockwriter.check("S0 @ P0 !\n", PATCH, 3)
-seen = [run["P0"] for run in r["trace"]]
-check(all((b - a) % 16 == 1 for a, b in zip(seen, seen[1:])), "another block's counter goes up as the block runs")
-check(list(r["writes"]) == ["P0"], "and only the block's own writes are reported")
+# the checker plays the whole patch: another block's counter counts as the changed block runs, and a fault is found in a
+# block that nothing runs
+r = helper.patchwriter.play(PATCH, "block 3\n> S0 @ S1 !\n")
+seen = [step["regs"].get("S1") for step in r["steps"]]
+check(seen[1:6] == [1, 2, 3, 4, 5], "another block's counter goes up as the block runs")
+check(helper.patchwriter.play(PATCH, "block 9\n> DROP\n")["faults"][0][0] == 9, "a block no pulser runs is tried too")
+
 
 class Busy(Model):
     """A pretend client whose fast mode is at its limit."""
@@ -94,7 +100,7 @@ class Busy(Model):
         return super().create(**request)
 
 
-check(messages("an octave lower", Busy(GOOD))[-1][0] == "block", "the fast mode is at its limit: the usual speed")
+check(messages("an octave lower", Busy(GOOD))[-1][0] == "changes", "the fast mode is at its limit: the usual speed")
 
 check(messages("...", Model())[-1][0] == "error", "no words: an error, and the model is not asked")
 check(messages("x", Model())[-1][0] == "error", "anything that breaks: an error, so nobody waits for ever")

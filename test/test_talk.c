@@ -1,5 +1,5 @@
-/* Writing blocks by voice (src/talk.c) against a real FEZ desk: the buttons, what is sent to the helper, its answers, yes,
-   no, saying more, and taking a yes back. The test is the helper: it reads the message and hands over the answers.
+/* FEZ by voice (src/talk.c) against a real FEZ desk: the buttons, what is sent to the helper, its answers, yes, no, saying
+   more, and taking a yes back. The test is the helper: it reads the message and hands over the answers.
    `make test` runs it. */
 #include <stdio.h>
 #include <string.h>
@@ -31,28 +31,35 @@ static void hold_b(int ms) { left->secondary = 1; wait_ms(ms); left->secondary =
 static void press_a(void) { left->primary = 1; frame(); left->primary = 0; frame(); }
 
 /* The helper's side: what was asked, and answering it. */
-static int asked_id, asked_blk, asked_text, asked_patch, asked_sound;
-static char asked[BLOCK_SRC_MAX], patch[PATCH_TEXT_BUF];
+static int asked_id, asked_blk, asked_patch, asked_changes, asked_sound;
+static char patch[PATCH_TEXT_BUF], pending[PATCH_TEXT_BUF];
 static int read_ask(void) {
   char *line = (char *)t.out, *end = memchr(t.out, '\n', 64);
-  if (!end || sscanf(line, "ask %d %d %d %d %d", &asked_id, &asked_blk, &asked_text, &asked_patch, &asked_sound) != 5) return 0;
-  snprintf(asked, sizeof asked, "%.*s", asked_text, end + 1);
-  snprintf(patch, sizeof patch, "%.*s", asked_patch, end + 1 + asked_text);
-  int whole = t.nout == (int)(end + 1 - line) + asked_text + asked_patch + asked_sound;
+  if (!end || sscanf(line, "ask %d %d %d %d %d", &asked_id, &asked_blk, &asked_patch, &asked_changes, &asked_sound) != 5) return 0;
+  snprintf(patch, sizeof patch, "%.*s", asked_patch, end + 1);
+  snprintf(pending, sizeof pending, "%.*s", asked_changes, end + 1 + asked_patch);
+  int whole = t.nout == (int)(end + 1 - line) + asked_patch + asked_changes + asked_sound;
   t.sent = t.nout;                       /* (the pipe took it) */
   return whole;
 }
 static void answer(const char *kind, int id, const char *a, const char *b) {
-  char m[3000];
+  static char m[PATCH_TEXT_BUF];
   int n = b ? snprintf(m, sizeof m, "%s %d %d %d\n%s%s", kind, id, (int)strlen(a), (int)strlen(b), a, b)
             : snprintf(m, sizeof m, "%s %d %d\n%s", kind, id, (int)strlen(a), a);
   for (int i = 0; i < n; i += 7) talk_receive(&t, m + i, n - i < 7 ? n - i : 7);   /* in pieces, as a pipe may give it */
+  frame();                               /* changes go on show at the next update, which has the synth */
+}
+/* Hold the button, ask, and get these changes back. */
+static void get(const char *summary, const char *changes) {
+  hold_b(1000); wait_ms(250); read_ask();
+  answer("changes", asked_id, summary, changes);
 }
 
-#define OLD  "C4 PITCH !\n1 GATE !\n"
-#define NEW  "\\ lower\nC3 PITCH !\n1 GATE !\n"
+#define OLD   "C4 PITCH !\n1 GATE !\n"
+#define LOWER "\\ lower\nC3 PITCH !\n1 GATE !"
+#define NEW   "reg CUTOFF 7000\npulser 0 on 1 rate 552\nblock 3\n> \\ lower\n> C3 PITCH !\n> 1 GATE !\n"
 #define COUNTER "S0 @ 1 + 16 MOD S0 !"
-#define NEWER "\\ lower still\nC2 PITCH !\n1 GATE !\n"
+#define SRC(b) s.vm.blocks[b].src
 
 int main(void) {
   fez_init(&s, 1);
@@ -72,90 +79,115 @@ int main(void) {
   CHECK(t.nsound == 0 && SDL_GetAudioStreamAvailable(mic) <= TALK_BYTES_SEC / 4, "only the last quarter second waits");
   press_a();
   CHECK(!talk_uses_a(&t) && t.state == TALK_IDLE, "with nothing on show the lower button is the pulser's");
+  hold_b(100);
+  CHECK(t.state == TALK_IDLE, "a tap with nothing done yet: nothing to take back");
+  wait_ms(500);
 
-  /* 2) held: listen, and a moment after it is let go, ask, with the block and the sound */
+  /* 2) held: listen, and a moment after it is let go, ask, with the patch and the sound */
   hold_b(2000);
   CHECK(t.listening && t.nout == 0, "let go: still listening, for the end of the word");
   wait_ms(250);
   CHECK(read_ask() && t.state == TALK_WAIT && !t.listening, "then it asks");
-  CHECK(asked_blk == 3 && !strcmp(asked, OLD), "about the editor's block, with its text");
+  CHECK(asked_blk == 3 && !asked_changes, "with the chosen block's number, and no changes, since none are on show");
   CHECK(asked_sound > 2.3 * TALK_BYTES_SEC && asked_sound < 2.6 * TALK_BYTES_SEC, "with the sound, and the quarter second before");
   static FezSynth copy;
   PatchInfo info;
   fez_init(&copy, 1);
   CHECK(patchfile_read(&copy, patch, &info, NULL, 0) == 0, "with the whole patch, as a file FEZ can read");
-  CHECK(!strcmp(copy.vm.blocks[5].src, COUNTER) && fez_reg_read(&copy, REG_CUTOFF) == 9000, "the other blocks and the registers in it");
+  CHECK(!strcmp(copy.vm.blocks[5].src, COUNTER) && fez_reg_read(&copy, REG_CUTOFF) == 9000, "its blocks and registers in it");
 
   /* 3) the answer: on show, and nothing in the synth changed until yes */
   answer("heard", asked_id, "an octave lower", NULL);
   CHECK(!strcmp(t.heard, "an octave lower") && t.state == TALK_WAIT, "the words first");
-  answer("block", asked_id, "Plays C3.", NEW);
-  CHECK(t.state == TALK_SHOW && !strcmp(t.fresh, NEW) && !strcmp(t.summary, "Plays C3."), "then the block, on show");
-  CHECK(!strcmp(s.vm.blocks[3].src, OLD) && !strcmp(d.ed.text[3], OLD), "and not in the synth or the editor");
-  frame();
+  answer("changes", asked_id, "Plays C3.", NEW);
+  CHECK(t.state == TALK_SHOW && t.ch.n == 3 && !strcmp(t.summary, "Plays C3."), "then the changes, on show");
+  CHECK(!strcmp(SRC(3), OLD) && !strcmp(d.ed.text[3], OLD) && fez_reg_read(&s, REG_CUTOFF) == 9000 && !s.pulsers[0].on, "and not in the synth or the editor");
   press_a();
-  CHECK(t.state == TALK_SHOW && !strcmp(s.vm.blocks[3].src, OLD), "the lower button too soon is the pulser's, not a yes");
+  CHECK(t.state == TALK_SHOW && !strcmp(SRC(3), OLD), "the lower button too soon is the pulser's, not a yes");
   wait_ms(TALK_GUARD_MS);
   CHECK(talk_uses_a(&t), "after a moment it is for yes");
   left->primary = 1; frame();
-  CHECK(!strcmp(s.vm.blocks[3].src, NEW) && !strcmp(d.ed.text[3], NEW) && s.vm.blocks[3].c.ok, "yes: in the synth and the editor");
+  CHECK(!strcmp(SRC(3), LOWER) && !strcmp(d.ed.text[3], LOWER) && s.vm.blocks[3].c.ok, "yes: the code is in the synth and the editor");
+  CHECK(fez_reg_read(&s, REG_CUTOFF) == 7000 && s.pulsers[0].on && fez_reg_read(&s, REG_PRATE0) == 552, "and the settings with it");
   frame();
   CHECK(t.state == TALK_IDLE && talk_uses_a(&t), "the same press, still held, is not the pulser's");
   left->primary = 0; frame();
   CHECK(!talk_uses_a(&t), "let go, the button is the pulser's again");
-  CHECK(d.ed.nundo == 1 && !strcmp(d.ed.undo[0].text, OLD), "the editor's Ctrl+Z has the old one");
+  CHECK(d.ed.nundo == 1 && !strcmp(d.ed.undo[0].text, OLD), "the editor's Ctrl+Z has the old code");
 
-  /* 4) taking it back: a tap offers the old block, and yes puts it in */
+  /* 4) taking it back, all of it: a tap offers that, and yes does it. And that can be taken back too. */
   hold_b(100);
-  CHECK(t.state == TALK_SHOW && !strcmp(t.fresh, OLD), "a tap: the block before, on show");
+  CHECK(t.state == TALK_SHOW && fez_reg_read(&s, REG_CUTOFF) == 7000, "a tap: offers to put it back, and has not yet");
   wait_ms(600); press_a();
-  CHECK(!strcmp(s.vm.blocks[3].src, OLD), "yes: back");
+  CHECK(!strcmp(d.ed.text[3], "C4 PITCH !\n1 GATE !\n") || !strcmp(d.ed.text[3], "C4 PITCH !\n1 GATE !"), "yes: the code is back");
+  CHECK(fez_reg_read(&s, REG_CUTOFF) == 9000 && !s.pulsers[0].on, "and the settings");
+  hold_b(100); wait_ms(600); press_a();
+  CHECK(!strcmp(SRC(3), LOWER) && s.pulsers[0].on, "and back again");
 
   /* 5) no, and saying more */
-  hold_b(1000); wait_ms(250); read_ask();
-  answer("block", asked_id, "Plays C3.", NEW);
+  get("Opens it.", "reg CUTOFF 20000\n");
   wait_ms(600);
   hold_b(1000); wait_ms(250);
-  CHECK(read_ask() && !strcmp(asked, NEW) && asked_blk == 3, "held with a block on show: asks about that one");
-  answer("block", asked_id, "Plays C2.", NEWER);
-  CHECK(t.state == TALK_SHOW && !strcmp(t.fresh, NEWER) && !strcmp(t.base, OLD), "the newer one, against the block in the synth");
+  CHECK(read_ask() && !strcmp(pending, "reg CUTOFF 20000\n") && strstr(patch, "reg CUTOFF 7000"), "held with changes on show: asks about those, for the patch without them");
+  answer("changes", asked_id, "Opens it less.", "reg CUTOFF 15000\n");
+  CHECK(t.state == TALK_SHOW && t.ch.n == 1 && t.ch.c[0].value == 15000 && t.ch.c[0].was == 7000, "the newer ones, against the synth");
   hold_b(100);
-  CHECK(t.state == TALK_IDLE && !strcmp(s.vm.blocks[3].src, OLD), "a tap: no, and nothing changed");
+  CHECK(t.state == TALK_IDLE && fez_reg_read(&s, REG_CUTOFF) == 7000, "a tap: no, and nothing changed");
 
-  /* 6) answers that do not fit: given up, about a changed block, or wrong */
+  /* 6) new parts in other blocks: all go in at once, and the board goes to the first of them */
+  get("Two parts.", "reg BP7 1\nblock 7\n> 1 S1 !\nblock 9\n> 2 S2 !\nremove block 5\n");
+  wait_ms(600); press_a();
+  CHECK(!strcmp(SRC(7), "1 S1 !") && !strcmp(SRC(9), "2 S2 !") && !SRC(5)[0] && !d.ed.text[5][0], "several blocks, and one emptied");
+  CHECK(d.ed.blk == 5 && !strcmp(SRC(3), LOWER), "the first changed one is chosen, and the one that was is as it was");
+  while (d.ed.blk != 3) tab_editor_text(&d, ']');
+
+  /* 7) what was moved by hand meanwhile stays moved */
+  get("Folds.", "reg FOLD 5000\n");
+  fez_reg_write(&s, REG_CUTOFF, 1234);
+  wait_ms(600); press_a();
+  CHECK(fez_reg_read(&s, REG_FOLD) == 5000 && fez_reg_read(&s, REG_CUTOFF) == 1234, "only what was named changes");
+
+  /* 8) answers that do not fit: given up, about a changed patch, or wrong */
   hold_b(1000); wait_ms(250); read_ask();
   hold_b(100);
-  answer("block", asked_id, "Late.", NEW);
+  answer("changes", asked_id, "Late.", NEW);
   CHECK(t.state == TALK_IDLE, "given up with a tap: its answer is dropped");
   hold_b(1000); wait_ms(250); read_ask();
-  answer("block", asked_id - 1, "Old.", NEW);
+  answer("changes", asked_id - 1, "Old.", NEW);
   CHECK(t.state == TALK_WAIT, "an answer to an earlier request is dropped");
-  answer("block", asked_id, "Wrong.", "1 FOO !\n");
-  CHECK(t.state == TALK_IDLE && t.note[0], "a block FEZ does not take is never on show");
+  answer("changes", asked_id, "Wrong.", "reg CUTOFF 1\nblock 3\n> 1 FOO !\n");
+  CHECK(t.state == TALK_IDLE && strstr(t.note, "FOO") && fez_reg_read(&s, REG_CUTOFF) == 1234, "changes FEZ does not take are never on show");
   hold_b(1000); wait_ms(250); read_ask();
   answer("error", asked_id, "I did not hear any words.", NULL);
   CHECK(t.state == TALK_IDLE && !strcmp(t.note, "I did not hear any words."), "an error is told");
-  hold_b(1000); wait_ms(250); read_ask();
-  answer("block", asked_id, "Plays C3.", NEW);
-  fez_load_patch(&s, 1); desk_reload_editor(&d);
+  get("Plays C3.", NEW);
+  snprintf(d.ed.text[3], BLOCK_SRC_MAX, "typed meanwhile");
   frame();
-  CHECK(t.state == TALK_IDLE, "another patch loaded: the new block was for the old one, and goes");
+  CHECK(t.state == TALK_IDLE && strstr(t.note, "ASK AGAIN"), "its block was typed in: the changes no longer fit");
+  snprintf(d.ed.text[3], BLOCK_SRC_MAX, "%s", SRC(3));
+  get("Opens it.", "reg CUTOFF 20000\n");
+  fez_load_patch(&s, 1); desk_reload_editor(&d);
+  snprintf(d.loaded_name, sizeof d.loaded_name, "Another");
+  frame();
+  CHECK(t.state == TALK_IDLE, "another patch loaded: the changes were for the old one, and go");
+  hold_b(100);
+  CHECK(t.state == TALK_IDLE, "and what was done to the old one is not taken back in the new one");
   hold_b(1000); wait_ms(250); read_ask();
   talk_receive(&t, "what is this\n", 13);
   CHECK(t.state == TALK_IDLE && t.nin == 0, "nonsense from the helper: not waiting for ever");
 
-  /* 7) words that start with a number ("16th notes ...", as Whisper writes it): not one of the message's own numbers */
+  /* 9) words that start with a number ("16th notes ...", as Whisper writes it): not one of the message's own numbers */
   hold_b(1000); wait_ms(250); read_ask();
   answer("heard", asked_id, "16th notes at 138 BPM", NULL);
   CHECK(t.state == TALK_WAIT && !strcmp(t.heard, "16th notes at 138 BPM"), "words that start with a number are heard");
-  answer("block", asked_id, "16 steps.", NEW);
-  CHECK(t.state == TALK_SHOW && !strcmp(t.summary, "16 steps.") && !strcmp(t.fresh, NEW), "and the block after them comes");
+  answer("changes", asked_id, "16 steps.", NEW);
+  CHECK(t.state == TALK_SHOW && !strcmp(t.summary, "16 steps."), "and the changes after them come");
   hold_b(100);
   hold_b(1000); wait_ms(250); read_ask();
   answer("error", asked_id, "429 from the API", NULL);
   CHECK(t.state == TALK_IDLE && !strcmp(t.note, "429 from the API"), "an error that starts with a number is told");
 
-  /* 8) half a minute is all it takes */
+  /* 10) half a minute is all it takes */
   hold_b(33000); wait_ms(250);
   CHECK(read_ask() && asked_sound == TALK_MAX_SOUND, "held too long: the first half minute");
 

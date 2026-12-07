@@ -93,15 +93,15 @@
         exec ${fez-xr pkgs}/bin/fez-xr --lines ${./blocks/speech.txt} --record "$set" "$@"
       '';
 
-      # Writing blocks by voice (blocks/README.md): the checker, and the helper that hears and writes, with all it needs: Python
+      # FEZ by voice (blocks/README.md): fez-play, which tries the changes, and the helper that hears and writes, with all it needs: Python
       # with Anthropic's SDK, whisper.cpp and its model, FEZ's manual. Only `nix run .#talk` has these; fez-xr itself does not.
-      fez-block = pkgs: pkgs.stdenv.mkDerivation {
-        pname = "fez-block"; version = "0";
+      fez-play = pkgs: pkgs.stdenv.mkDerivation {
+        pname = "fez-play"; version = "0";
         src = ./.;
         nativeBuildInputs = [ pkgs.pkg-config ];
         buildInputs = [ (fez pkgs) ];
         buildFlags = [ "blocks" ];
-        installPhase = "install -Dm755 build/fez-block $out/bin/fez-block";
+        installPhase = "install -Dm755 build/fez-play $out/bin/fez-play";
       };
       python = pkgs: pkgs.python3.withPackages (ps: [ ps.anthropic ]);
       whisper-model = pkgs: pkgs.fetchurl {
@@ -110,7 +110,7 @@
       };
       helper = pkgs: pkgs.writeShellScriptBin "fez-xr-helper" ''
         export PATH=${pkgs.lib.makeBinPath [ pkgs.whisper-cpp ]}:$PATH
-        export WHISPER_MODEL=${whisper-model pkgs} FEZ_MANUAL=${fez-src}/docs/manual.html FEZ_BLOCK=${fez-block pkgs}/bin/fez-block
+        export WHISPER_MODEL=${whisper-model pkgs} FEZ_MANUAL=${fez-src}/docs/manual.html FEZ_PLAY=${fez-play pkgs}/bin/fez-play
         exec ${python pkgs}/bin/python3 ${./blocks}/helper.py
       '';
       # The sky `nix run` puts round the room: Rogland Clear Night, from Poly Haven (polyhaven.com, CC0), turned so that the Milky Way's
@@ -126,7 +126,7 @@
         exec ${fez-xr pkgs}/bin/fez-xr --sky ${sky pkgs} "$@"
       '';
 
-      # `nix run .#talk`: the app, with blocks written by voice. Arguments go to fez-xr: `nix run .#talk -- --mic Valve`.
+      # `nix run .#talk`: the app, with the patch changed by voice. Arguments go to fez-xr: `nix run .#talk -- --mic Valve`.
       talk = pkgs: pkgs.writeShellScriptBin "fez-xr-talk" ''
         exec ${with-sky pkgs}/bin/fez-xr-with-sky --talk ${helper pkgs}/bin/fez-xr-helper "$@"
       '';
@@ -145,8 +145,8 @@
       checks = forAll (pkgs: {
         fez = fez pkgs;
         fez-xr = fez-xr pkgs;
-        # the voice helper's own tests, and the block cases' checks against our reference blocks (no model is asked)
-        blocks = pkgs.runCommand "fez-xr-blocks-tests" { FEZ_BLOCK = "${fez-block pkgs}/bin/fez-block"; FEZ_MANUAL = "${fez-src}/docs/manual.html"; } ''
+        # the voice helper's own tests, and the cases' checks against our own changes (no model is asked)
+        blocks = pkgs.runCommand "fez-xr-blocks-tests" { FEZ_PLAY = "${fez-play pkgs}/bin/fez-play"; FEZ_MANUAL = "${fez-src}/docs/manual.html"; } ''
           cd ${./blocks}
           export PYTHONDONTWRITEBYTECODE=1
           ${python pkgs}/bin/python3 test_helper.py
@@ -176,8 +176,8 @@
           # Monado's runtime, for `make sim` (see README). A real headset uses whatever runtime is active instead.
           MONADO_RUNTIME_JSON = "${pkgs.monado}/share/openxr/1/openxr_monado.json";
         };
-        # `nix develop .#blocks`: the experiment in writing blocks by voice (blocks/README.md). Python with Anthropic's SDK
-        # for blockwriter.py, FEZ for the checker, and FEZ's manual, which the model is given to learn the language from.
+        # `nix develop .#blocks`: the experiment in FEZ by voice (blocks/README.md). Python with Anthropic's SDK
+        # for patchwriter.py, FEZ for the checker, and FEZ's manual, which the model is given to learn the language from.
         blocks = pkgs.mkShell {
           packages = [
             pkgs.gnumake pkgs.pkg-config

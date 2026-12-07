@@ -98,10 +98,12 @@ decides something, note it with the date and who, as FEZ's CLAUDE.md does: "(Jos
   modules next.
 - The block board (board.c) is ahead and FEZ's own screens are at the right, past the drum, since the things in the room are
   slowly replacing them; choosing a block must not need the keyboard (Josh, 6 Dec 2026). There is one chosen block, the
-  editor's (`desk.ed.blk`): the board changes it with the editor's own key, and the voice writes that one.
-- Blocks by voice (`--talk`, talk.c): the player says what they want to hear, never the code word by word, and speech becomes
+  editor's (`desk.ed.blk`): the board changes it with the editor's own key, and it is "this" to the voice.
+- FEZ by voice (`--talk`, talk.c): the player says what they want to hear, never the code word by word, and speech becomes
   text on this machine, never through a hosted service (Josh, 6 Dec 2026). fez-xr's C has no speech recognition, network or key:
-  a helper (`blocks/helper.py`) does that, over pipes, and only `nix run .#talk` brings it, Python and Whisper. FEZ checks a
-  block twice (the helper runs it with `fez-block`, talk.c compiles it again), and nothing reaches the synth until the player
-  says yes. It is on the left hand so that the right goes on playing. The whole patch goes with each
-  request (`patchfile_write`), so the player need not say what other blocks do; the model still writes only the chosen block (Josh, 7 Dec 2026).
+  a helper (`blocks/helper.py`) does that, over pipes, and only `nix run .#talk` brings it, Python and Whisper. The whole patch
+  goes with each request (`patchfile_write`), so the player need not explain it, and the answer is changes to the whole patch
+  (Josh, 7 Dec 2026): only the lines that are to be different, in the patch file's own form, with `remove` lines of ours. They are
+  put in while it plays (changes.c), never by loading a patch, which would reset the machine and undo what the hands moved
+  meanwhile. They are tried twice (the helper plays them with `fez-play`, talk.c reads them again), all go in or none, and
+  nothing reaches the synth until the player says yes. It is on the left hand so that the right goes on playing.

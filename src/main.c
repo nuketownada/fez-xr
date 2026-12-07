@@ -16,7 +16,7 @@
      --sky FILE.png  a 360 degree picture round the room (equirectangular: twice as wide as high, its middle straight ahead);
                      `none` for the dark
      --sky-light L   ... how bright, 0 to 1 (default 0.3: FEZ's colours are made for black)
-     --talk HELPER   write blocks by voice (talk.h); HELPER is the program that hears and writes (blocks/helper.py)
+     --talk HELPER   change the patch by voice (talk.h); HELPER is the program that hears and writes (blocks/helper.py)
      --record SET    record speech while FEZ plays, instead of showing FEZ's screens (speech.h): all, quiet, rhythm or drone
      --lines FILE    ... the lines to read (default blocks/speech.txt)
      --mic NAME      for --talk and --record: the microphone whose name has NAME in it (default: the computer's default input)

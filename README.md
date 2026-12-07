@@ -58,21 +58,27 @@ another: an equirectangular PNG, twice as wide as high (8192 x 4096 is as sharp 
 grid over FEZ's editor is (amber chosen, magenta as it runs, red halted), and the four pulsers that can run it. FEZ's own
 screens are to your right, past the drum.
 
-**Blocks by voice**: `nix run github:nuketownada/fez-xr#talk` (with `-- --mic Valve` for a microphone other than the default).
-Say what the chosen block should do, see the new block beside the old one on the board, and say yes or no. Nothing plays
-until you say yes. It is all on the left hand:
+**FEZ by voice**: `nix run github:nuketownada/fez-xr#talk` (with `-- --mic Valve` for a microphone other than the default).
+Say what you want to hear, see on the board what would change in the patch, and say yes or no. Nothing changes until you say
+yes. It can change anything a patch holds, all at once: registers, routes, pulsers, and the code in any of the blocks. So
+"four on the floor kick at 138" works from a blank patch: it writes the block, wires it and turns the pulser on. It is all on
+the left hand:
 
 | Left hand, with `#talk` | What it does |
 | --- | --- |
-| Upper button (B; Touch: Y), held | listen while you say what the block should do ("only play every fourth time"); with a new block on show, say what to change in it. The whole patch goes with it, so "the counter" or "twice as fast" needs no explaining |
-| Lower button (A; Touch: X), with a new block on show | yes: it takes the old one's place, and runs |
-| Upper button, a tap | no: drop the new block, or stop waiting for it. With nothing on show: offer the block as it was before the last yes |
+| Upper button (B; Touch: Y), held | listen while you say what you want ("add a lead on the mod voice", "make it darker"); with changes on show, say what to change in them. The whole patch goes with it, so "the counter" or "twice as fast" needs no explaining |
+| Lower button (A; Touch: X), with changes on show | yes: they go in, all together, while it plays |
+| Upper button, a tap | no: drop the changes, or stop waiting for them. With nothing on show: offer to put back what the last yes changed |
+
+On the board, settings that change are cyan ("CUTOFF 12000 > 7000"), new lines of code green, and what goes red. "This" means
+the block chosen on the board; after a yes that only changed others, the board goes to the first of them. Putting back undoes
+the settings and the code, but not what the new code wrote to other registers while it ran.
 
 The upper button does not fire P3 then, and the lower one fires P2 except when it says yes. Your voice becomes words on this
-computer (whisper.cpp); the words, the patch and FEZ's manual go to Anthropic's API, where Claude Opus writes the block (about 3 cents a request, or
-about 47 for the first and after five quiet minutes), so it
-needs a key: `ANTHROPIC_API_KEY`, or a profile from `ant auth login`. How well it works, and how that was tested, is in
-`blocks/README.md`. Without `#talk`, fez-xr opens no microphone and talks to nothing.
+computer (whisper.cpp); the words, the patch and FEZ's manual go to Anthropic's API, where Claude Opus writes the changes
+(a few cents a request, or about 50 for the first and after five quiet minutes), so it needs a key: `ANTHROPIC_API_KEY`, or a
+profile from `ant auth login`. How well it works, and how that was tested, is in `blocks/README.md`. Without `#talk`, fez-xr
+opens no microphone and talks to nothing.
 
 **The Lorenz attractor** floats to your upper left: FEZ's Lorenz device drawn in three dimensions, the last dozen
 metres of its orbit as a trail fading up to cyan, the present as a gold point. It shows the registers the matrix reads
@@ -158,14 +164,15 @@ no hands (`PITCH 15360 LPG 0`: nothing touched). `--seconds S` takes the shot af
     src/scope_arc.c the output waveform on a half circle around you, as FEZ's SCOPE tab draws it
     src/rack.c      the patch rack: FEZ's modulation matrix as cables, plugging them, setting their weights, and the hands' pulses
     src/board.c     the block board: choosing a block, and the pulsers that run it
-    src/talk.c      `--talk`: blocks by voice, the buttons, the two blocks side by side, and the helper (blocks/helper.py)
+    src/talk.c      `--talk`: FEZ by voice, the buttons, what would change on the board, and the helper (blocks/helper.py)
+    src/changes.c   changes to a patch as text: reading, checking, putting them in while it plays, and taking them back
     src/text.c      text in rows, for the pages drawn on the panels
     src/speech.c    `--record`: recording speech while FEZ plays, to test speech recognition with (blocks/README.md)
     src/main.c      the synth, its screens, the sound, the keyboard, and the frame loop
     shaders/        the shaders, the scene's and the sky's (GLSL, compiled to SPIR-V by the Makefile)
-    test/           the glide's, the theremin's, the Lorenz view's, the drum's, the scope arc's, the rack's, the board's, the speech recorder's and the voice's tests (FEZ's own run when the flake builds it)
+    test/           the glide's, the theremin's, the Lorenz view's, the drum's, the scope arc's, the rack's, the board's, the speech recorder's, the changes' and the voice's tests (FEZ's own run when the flake builds it)
     tools/sim.sh    Monado with no headset, for tests
-    blocks/         blocks by voice: the helper that hears and writes them, and the test bench for it (blocks/README.md)
+    blocks/         FEZ by voice: the helper that hears and writes the changes, and the test bench for it (blocks/README.md)
 
 **Which FEZ**: `flake.lock` pins a commit of github.com/jonphilpott/fez. `nix flake update fez-src` moves it to Jon's
 latest. To try a FEZ change you have not pushed, `nix develop --override-input fez-src path:../fez` builds against a
@@ -184,7 +191,8 @@ builds it with OpenXR on. The code follows FEZ's own style: plain C99, comments 
   CELLULAR's CADENS, SEQUENCER, TURING, KEYBOARD); a readout of each destination's value.
 - Pulses in the hands for the Lorenz cube and the drum, as the rack has.
 - Strikes timed by deceleration, the trombone.
-- Turning pulsers on and off, and setting their rates, from the board; running a block once.
+- Turning pulsers on and off, and setting their rates, from the board by hand (the voice can); running a block once.
+- Loading and saving patches by voice.
 - A standalone headset build (Quest, Frame). The code is portable C and OpenXR; the packaging is the work.
 
 The sky is Rogland Clear Night from Poly Haven (polyhaven.com), CC0.
