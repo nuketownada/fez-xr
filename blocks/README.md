@@ -28,8 +28,8 @@ typed requests: no headset, no microphone. Nothing here is part of fez-xr yet.
     python3 blocks/eval.py                                 # Haiku and Sonnet, every case once
 
 `blockwriter.py` and `eval.py` call Anthropic's API, which needs a key: `ANTHROPIC_API_KEY` in the environment, or a
-profile from `ant auth login`. A run of every case on Haiku costs well under a cent once the manual is cached; Sonnet
-about twenty times that. `eval.py` prints the cost of each run, worked out from the tokens the API reports.
+profile from `ant auth login`. Every case once costs about 1.5 cents on Haiku and 25 cents on Sonnet. `eval.py` prints
+an estimate for each run, worked out from the tokens the API reports.
 
 ## What the scores mean
 
@@ -42,6 +42,25 @@ model down. The report beside the table has every block the model wrote, to read
 whether it is written as a person would want to read it.
 
 Some requests are written as speech recognition might hear them, on purpose: "cut off", "dry of" for DRIVE, "L F O".
+
+## Results so far (6 Dec 2026)
+
+Fourteen cases, three times each, typed, not spoken:
+
+| | right first time | wrong | mean time |
+|---|---|---|---|
+| Haiku 5.5, first run (`results/2026-12-06-2143.md`) | 40 of 42 | 2 | 4.8 s |
+| Sonnet 5.5, first run (the same report) | 42 of 42 | 0 | 4.9 s |
+| Haiku 5.5, second run (`results/2026-12-06-2147.md`) | 41 of 42 | 1 | 5.0 s |
+
+- Every block compiled and ran without a fault, so the retry was never needed, and these runs say nothing about it.
+- Between the runs the manual's text was mended: its example code had reached the models with extra spaces, and they
+  copied them.
+- The second report says 40. One arpeggio it calls wrong was right: it played through FEZ's step sequencer, which
+  `fez-block` did not see then. The table has the score with that mended (all three rows were scored again).
+- Haiku's wrong ones: once in each run, "fairly strongly" became an LFO weight of -8000, where the check wants -12000
+  or beyond (a matter of taste); and in the first run, an arpeggio that set the sequencer to be clocked by pulser 0,
+  whichever pulser runs the block, with C3 twice in a row where it comes round.
 
 ## Recording speech
 

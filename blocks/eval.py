@@ -47,12 +47,14 @@ def judge(case, source):
 
 def run_reference(cases):
     """Our own blocks through the checks: each should pass. A failure here is a mistake in a check or a reference."""
-    bad = 0
+    bad = total = 0
     for case in cases:
-        verdict, why = judge(case, case["reference"])
-        print(f"{case['name']:14} {verdict:5} {why}")
-        bad += verdict != "ok"
-    print(f"\n{len(cases) - bad} of {len(cases)} references pass")
+        for source in [case["reference"]] + case.get("also", []):
+            verdict, why = judge(case, source)
+            print(f"{case['name']:14} {verdict:5} {why}")
+            total += 1
+            bad += verdict != "ok"
+    print(f"\n{total - bad} of {total} references pass")
     return 1 if bad else 0
 
 

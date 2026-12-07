@@ -73,7 +73,10 @@ def manual_text(path):
     start, end = page.find('id="handheld-h"'), page.find('id="patches-h"')
     if 0 <= start < end:
         page = page[:page.rfind("<", 0, start)] + page[page.rfind("<", 0, end):]
-    page = re.sub(r"</t[dh]>|</span>", "  ", page)                           # a table's cells and a word's parts, apart
+    page = re.sub(r"</t[dh]>", "  ", page)                                   # a table's cells, apart
+    # The word reference's names and stack pictures, apart from what follows them. Only those spans: every token of the
+    # manual's code is in a span too (for its colour), and the code must keep its own spacing, since a model copies it.
+    page = re.sub(r'(<span class="(?:name|stack)">[^<]*)</span>', r"\1  ", page)
     page = re.sub(r"<br\s*/?>|</(p|tr|li|h[1-6]|div|pre)>", "\n", page)      # its rows and paragraphs, a line each
     text = html.unescape(re.sub(r"<[^>]+>", "", page))
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()

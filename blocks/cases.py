@@ -6,6 +6,7 @@ Each case has:
   setup      a setup block the patch runs first, if the block relies on one (it fills scratch registers, say)
   reference  a block of ours that does what was asked: `eval.py --reference` checks the checks against these, with no
              model and no API key, so a check that is wrong is found before it marks a model down
+  also       other right answers, written another way, which the check must pass too (some are from a model)
   check      a function given FEZ's report on the block (from build/fez-block: what it wrote, run by run) and the
              block's source; it returns None if the block does what was asked, or a sentence saying what is wrong
 
@@ -255,6 +256,9 @@ CASES = [
          request="step through C E G and the C above, one note each time, going up and then back down, starting on C3",
          reference=("\\ C E G C up and down from C3\n0 S0 !  4 S1 !  7 S2 !  12 S3 !\nP0 @ DUP 1 + 6 MOD P0 !\n"
                     "DUP 3 > 1 JZ  6 SWAP -  1 L\nS0 + @ ST C3 + PITCH !\n1 GATE !\n"),
+         # Haiku's, 6 Dec 2026: the step sequencer plays the notes, clocked once a run
+         also=["\\ walk C3 E3 G3 C4 and back down, one note per run\nCTR @ 0 = 1 JZ\n"
+               "C3 SQ0 !  E3 SQ1 !  G3 SQ2 !  C4 SQ3 !  G3 SQ4 !  E3 SQ5 !\n6 SQLEN !\n3 SQDRV !\n5 SQSTEP !\n1 L\n1 SQCLK !\n"],
          check=check_arpeggio),
     dict(name="climb",
          request="raise the pitch by one semitone each time starting at C3 and go back to C3 after an octave",

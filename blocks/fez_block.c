@@ -12,7 +12,7 @@
 
    "writes" lists every register the block wrote over its runs (each ! INC DEC, even of the value already there), how
    many times, the lowest and highest values, and up to 32 of the different values. "gates" counts the runs in which it
-   wrote GATE (played a note). "fault" is FEZ's own one-line explanation of the first thing that went wrong, if anything
+   played a note: wrote GATE, or clocked the step sequencer and it did. "fault" is FEZ's own one-line explanation of the first thing that went wrong, if anything
    did, and "halted_at" the run on which a fault stopped the block (-1 if none did). "trace" is the first TRACE_RUNS runs
    one by one: each register the run wrote, with the last value it wrote there, so a test can follow a sequence (a
    counter, a pattern) or see two registers move together.
@@ -48,21 +48,34 @@ static const char *reg_name(int addr) {
   return "";
 }
 
+/* Note that the run under way wrote `value` to a register. */
+static void note_write(int addr, int value) {
+  if (addr < 0 || addr >= NUM_REGS) return;
+  Writes *w = &writes[addr];
+  if (w->count == 0 || value < w->min) w->min = value;
+  if (w->count == 0 || value > w->max) w->max = value;
+  w->count++;
+  int seen = 0;
+  for (int i = 0; i < w->nvalues; i++) seen |= w->values[i] == value;
+  if (!seen && w->nvalues < MAX_VALUES) w->values[w->nvalues++] = value;
+  if (addr == REG_GATE) wrote_gate = 1;
+  if (run_now >= 0 && run_now < TRACE_RUNS) { trace[run_now][addr] = value; wrote[run_now][addr] = 1; }
+}
+
 /* Every write the block makes comes through here: note it, then let FEZ do it. The VM writes through its host's
-   callbacks (VmHost in vm.h), so swapping this one in sees every write without changing FEZ. */
+   callbacks (VmHost in vm.h), so swapping this one in sees every write without changing FEZ.
+   One write can play a note without the block touching PITCH or GATE: SQCLK clocks the step sequencer, which sets the
+   pitch and fires the gate itself (as SQDRV says: bit 0 the pitch, bit 1 the gate). That is a note as much as any
+   other, so it is noted as those writes. sq_count goes up when the sequencer moves. */
 static void logging_write(void *ctx, int addr, int value, int block, unsigned *fault) {
-  if (addr >= 0 && addr < NUM_REGS) {
-    Writes *w = &writes[addr];
-    if (w->count == 0 || value < w->min) w->min = value;
-    if (w->count == 0 || value > w->max) w->max = value;
-    w->count++;
-    int seen = 0;
-    for (int i = 0; i < w->nvalues; i++) seen |= w->values[i] == value;
-    if (!seen && w->nvalues < MAX_VALUES) w->values[w->nvalues++] = value;
-    if (addr == REG_GATE) wrote_gate = 1;
-    if (run_now >= 0 && run_now < TRACE_RUNS) { trace[run_now][addr] = value; wrote[run_now][addr] = 1; }
+  FezSynth *s = ctx;
+  int steps = s->sq_count;
+  note_write(addr, value);
+  fez_write(s, addr, value, block, fault);
+  if (s->sq_count != steps) {
+    if (s->mem[REG_SQDRV] & 1) note_write(REG_PITCH, s->mem[REG_PITCH]);
+    if (s->mem[REG_SQDRV] & 2) note_write(REG_GATE, 1);
   }
-  fez_write(ctx, addr, value, block, fault);
 }
 
 /* Read a whole file (or stdin) into a string, at most BLOCK_SRC_MAX - 1 bytes, as a block holds. */
