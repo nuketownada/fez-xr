@@ -67,8 +67,9 @@ Opus 5.5 at low effort in its fast mode, typed, not spoken:
   no voice left for the lead, or the chords became an arpeggio nobody asked for. What the model is told about sharing the two
   voices and about chords comes from that. So the scores say that it does these things, not how it will do with others.
 - **From voice to changes**: three of Josh's recordings over the drone went through the whole helper, and all three came out
-  right, one of them heard as "nipped that no effort, pulled the cutoff down instead". Nobody has listened to the performance yet,
-  and this has not been tried in the headset.
+  right, one of them heard as "nipped that no effort, pulled the cutoff down instead".
+- **In the headset**: Josh played the performance script by voice in the headset and said it "worked really great" (Josh, 9 Dec
+  2026). That is the whole of the report so far: which lines needed a second try, and how it sounded, are not written down yet.
 
 ## One block, given the whole patch, and which model is quickest (7 Dec 2026)
 
