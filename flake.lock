@@ -3,11 +3,11 @@
     "fez-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1796658245,
-        "narHash": "sha256-j90xAluJQf3Sl/lDvSevmYP1kmbvi2v5p93Mb6dM4ks=",
+        "lastModified": 1796834389,
+        "narHash": "sha256-J3rU2JkI5hdGjNnZHpyPbumz9qzSkRr9o2UrJyOeRsU=",
         "owner": "jonphilpott",
         "repo": "fez",
-        "rev": "5d7a48e3ee3f3e39dde828920b8e64233985c4ec",
+        "rev": "c6bbfdfb39f872d94715f8d7f129ec5af6df8bef",
         "type": "github"
       },
       "original": {
