@@ -81,7 +81,12 @@ a pulser, turn it off.
 
 How to change a patch well:
 - Change as little as does it. Keep what plays playing, and keep blocks' comments where they still hold.
-- Set a register with a reg line if it only needs a value. Write code only for what has to change as it plays.
+- Set a register with a reg line if it only needs a value.
+- When a setting should follow something that moves (the LFO sweeping the cutoff, the attractor bending the pitch, the \
+envelope opening the fold, the automaton's density deciding how much echo), use a route: one line, and no code. Routes are \
+FEZ's own way to do it, the player can see and move them on the rack, and they leave the blocks free. A route adds weight \
+/ 32768 times the source to the register's own value, so set that value where the swing starts or centres. Write code for \
+what a route cannot do: steps, counts, notes, choices, timing, anything with an if in it.
 - A block that writes a register each time it runs wins over a reg line. Look for that first, and change the block instead.
 - Put a new part in an empty block, and wire it: nothing runs a block until its BPn names a pulser that is on.
 - FEZ has two voices, each playing one note at a time, so think which part goes where. Parts that fall in each other's gaps, \
@@ -97,6 +102,12 @@ steps of a four bar loop (0 to 63) in a scratch register, with a comment saying 
 - If a rhythm needs finer steps than the pulser has, change the pulser and every block that counts on it, so that they all \
 still play in time.
 - For \"more\", \"less\", \"twice as fast\" or \"as it is now\", start from the values in the patch.
+- To drive something that is there from a new source (\"pick the lead's notes from the automaton's density\"), keep what it \
+has (its notes, its rhythm, its sound) and change only what chooses among them.
+- You may be told what happened before: what they asked for, what you offered, and whether they said yes or no. Read a new \
+request in its light: \"no\", \"not like that\" or \"I meant ...\" is about the last one. If they said yes to it, it is in \
+the patch, and the history has the changes that would take it back, so you can see what was there before. If they said \
+no, none of it is in the patch, but you can see what they turned down.
 
 Rules for a block:
 - At most 128 tokens (slots), and 1278 characters. There are no negative numbers to type in code: write 5 NEG for -5. (A reg \
@@ -160,17 +171,22 @@ def parse_answer(text):
 
 
 def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MODEL, retries=1, manual=None,
-                  effort=DEFAULT_EFFORT, clean=lambda text: text, options=None):
+                  effort=DEFAULT_EFFORT, clean=lambda text: text, options=None, history="", dropped=lambda: False):
     """One request, as described at the top, about a patch (the text of a patch file). `chosen` is the block the player has in
     front of them. `pending` are changes they have on show and have not said yes to: they are saying what to change in those.
-    `clean` is done to the changes before FEZ tries them. `options` are more settings for the API's request, such as
+    `history` is what became of the last requests, in words (src/talk.c writes it). `dropped()` is true once the player has
+    given this request up: then the model is not asked (again). `clean` is done to the changes before FEZ tries them. `options` are more settings for the API's request, such as
     {"speed": "fast"} (None: DEFAULT_OPTIONS, if it is the default model).
     Returns a dict: the summary and changes of the last attempt (changes None if there were none to be found in the answer, ""
     if it changes nothing), what FEZ made of them, how many attempts it took, the tokens used and how long it took."""
     manual = manual or manual_text(os.environ["FEZ_MANUAL"])
     if options is None:
         options = DEFAULT_OPTIONS if model == DEFAULT_MODEL else {}
-    context = f"The patch:\n<patch>\n{patch.strip()}\n</patch>\n\nThe player has block {chosen} chosen.\n"
+    context = ""
+    if history.strip():
+        context += ("What happened before, oldest first. The patch below already has every change they said yes to.\n"
+                    "<history>\n" + history.strip() + "\n</history>\n\n")
+    context += f"The patch:\n<patch>\n{patch.strip()}\n</patch>\n\nThe player has block {chosen} chosen.\n"
     if pending:
         context += ("\nYou have already offered these changes to it, and they are not in the patch yet:\n```\n" + pending.strip() + "\n```\n"
                     "What the player says now is about those. Answer with all the changes to the patch above, these included as far as they still hold.\n")
@@ -179,6 +195,8 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
     began = time.monotonic()
     summary, changes, result = "", None, None
     for attempt in range(1, retries + 2):
+        if dropped():
+            break
         asked = dict(model=model, max_tokens=16000, system=system_prompt(manual), messages=messages, output_config={"effort": effort})
         try:
             response = client.messages.create(**asked, **options)

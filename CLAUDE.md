@@ -106,4 +106,6 @@ decides something, note it with the date and who, as FEZ's CLAUDE.md does: "(Jos
   (Josh, 7 Dec 2026): only the lines that are to be different, in the patch file's own form, with `remove` lines of ours. They are
   put in while it plays (changes.c), never by loading a patch, which would reset the machine and undo what the hands moved
   meanwhile. They are tried twice (the helper plays them with `fez-play`, talk.c reads them again), all go in or none, and
-  nothing reaches the synth until the player says yes. It is on the left hand so that the right goes on playing.
+  nothing reaches the synth until the player says yes. What became of the last few requests (yes or no, and what was there
+  before) goes with each, so that a correction can be understood (Josh, 9 Dec 2026). It is on the left hand so that the right
+  goes on playing.

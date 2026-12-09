@@ -33,13 +33,13 @@ class Model:
 PATCH = "FEZ PATCH 5\npulser 0 on 1 rate 120\nreg BP3 1\nreg BP5 1\nblock 3\n> C4 PITCH !\n> 1 GATE !\nblock 5\n> S0 @ 1 + 16 MOD S0 !\n"
 
 
-def messages(words, model, pending=""):
+def messages(words, model, pending="", history=""):
     """Answer one request, and take the messages it sent apart as fez-xr does: a list of (kind, number, text ...)."""
     out, real = io.BytesIO(), sys.stdout
     helper.hear = lambda sound: words
     sys.stdout = Obj(buffer=out)
     try:
-        helper.answer(model, "the manual", 7, 3, PATCH, pending, b"")
+        helper.answer(model, "the manual", 7, 3, PATCH, pending, b"", history)
     finally:
         sys.stdout = real
     data, found = out.getvalue(), []
@@ -82,6 +82,24 @@ check("S0 @ 1 + 16 MOD S0 !" in said and "block 3 chosen" in said and "reg FOLD 
 model = Model(GOOD)
 messages("an octave lower", model)
 check("already offered" not in model.asked[0][0]["content"], "with nothing on show, nothing is said of it")
+check("<history>" not in model.asked[0][0]["content"], "with no history, nothing is said of it")
+model = Model(GOOD)
+messages("no, from the notes it had", model, history='They said "lead from the density". You offered: Picks. They said yes.\n')
+check('"lead from the density"' in model.asked[0][0]["content"].split("<patch>")[0], "the history goes to the model, before the patch")
+
+# dropped: before the model is asked, it is not asked; after, its answer is not sent, and FEZ's complaint does not go back
+model = Model(GOOD)
+helper.DROPPED.add(7)
+check(messages("an octave lower", model) == [] and model.asked == [], "dropped before the model: not asked, and nothing said")
+helper.DROPPED.clear()
+model = Model(WRONG % "FOO", GOOD)
+real_create = model.create
+def create_then_drop(**request):
+    helper.DROPPED.add(7)                       # the player taps while the model is at work
+    return real_create(**request)
+model.create = create_then_drop
+check(messages("x", model) == [("heard", 7, "x")] and len(model.asked) == 1, "dropped while the model works: no second try, no answer")
+helper.DROPPED.clear()
 
 # the checker plays the whole patch: another block's counter counts as the changed block runs, and a fault is found in a
 # block that nothing runs

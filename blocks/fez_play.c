@@ -9,13 +9,16 @@
       "pulsers":[[1,552],[0,120],[0,120],[0,120]],"routes":[["ENV","PITCH",8000]],"level":16384,
       "start":{"CUTOFF":12000, ...},
       "steps":[{"ms":5,"pulsers":1,"gates":1,"regs":{"PITCH":6144}}, ...],
+      "heard":[[5,{"MDLVL":14000}], ...],
       "patch":"FEZ PATCH 5\nname ..."}
 
    "changed" has the blocks that were changed, and "faults" what went wrong in any of them, in FEZ's words. "start" is every
    register a person can see, with the changes in and nothing played yet. There is a step for each tick in which a pulser
    fired or a note was played: when, which pulsers (a bit each), how many notes (the gate fired, by whatever it was: a block,
    the sequencer), and the registers that are not what they were at the step before, as they are when the tick is over: so if
-   two blocks write PITCH in one tick, it is the one that is heard. "routes", "pulsers" and "patch" (the whole patch, as FEZ
+   two blocks write PITCH in one tick, it is the one that is heard. "heard" is the registers that routes go to as the voice
+   has them, the register with what the routes add (FEZ's fez_modulated_now), since a gate or a swell made with a route moves
+   nothing else: at every tick when one of them is different, not only at the steps, as it can move between them. "routes", "pulsers" and "patch" (the whole patch, as FEZ
    saves one) are as they are at the end.
 
    A changed block that no pulser ran in that time is run 64 times at the end, only to see whether it faults.
@@ -73,6 +76,26 @@ static void json_regs(const RegEntry *list, int n, int *last, int all) {
   putchar('}');
 }
 
+/* Into `out`, the registers routes go to, as they are heard (what is written plus what the routes add), that are not as
+   `last` has them, as [ms,{...}] after a comma if `comma`: nothing at all if none is different. Returns 1 if it wrote. */
+static int heard_now(FILE *out, const RegEntry *list, int n, int *last, int ms, int comma) {
+  int any = 0;
+  for (int i = 0; i < n; i++) {
+    int routed = 0;
+    for (int r = 0; r < synth.nroutes; r++) routed |= synth.routes[r].dst == list[i].addr;
+    if (!routed) continue;
+    int v = fez_modulated_now(&synth, list[i].addr);
+    if (v == last[i]) continue;
+    last[i] = v;
+    if (!any) fprintf(out, "%s[%d,{", comma ? "," : "", ms);
+    else fputc(',', out);
+    fprintf(out, "\"%s\":%d", list[i].name, v);
+    any = 1;
+  }
+  if (any) fputs("}]", out);
+  return any;
+}
+
 /* The registers worth reporting: not those that only move by themselves all the time, which would fill every step. */
 static int reported(RegEntry *out) {
   static RegEntry all[NUM_REGS];
@@ -111,15 +134,21 @@ int main(int argc, char **argv) {
   }
   changes_apply(&changes, &synth);
 
-  /* 3) play it, with a step for each tick in which something happened */
+  /* 3) play it, with a step for each tick in which something happened. What is heard is kept aside in a file of its
+        own, and printed after the steps. */
+  FILE *heard = tmpfile();
+  if (!heard) { fprintf(stderr, "fez-play: no temporary file\n"); return 2; }
+  int any_heard = 0;
   static RegEntry list[NUM_REGS];
-  static int last[NUM_REGS];
+  static int last[NUM_REGS], last_heard[NUM_REGS];
   int n = reported(list), any = 0;
+  for (int i = 0; i < n; i++) last_heard[i] = -1;          /* (no value: the first step has every routed one) */
   printf("{\"ok\":true,\"start\":");
   json_regs(list, n, last, 1);
   printf(",\"steps\":[");
   for (int ms = TICK_MS; ms <= seconds * 1000; ms += TICK_MS) {
     fez_tick(&synth, TICK_MS);
+    any_heard |= heard_now(heard, list, n, last_heard, ms, any_heard);
     int fired = 0, gates = 0;
     GateEvent gate; BufEvent buf;
     for (int i = 0; i < NUM_PULSERS; i++) fired |= (synth.pulsers[i].last_fire == synth.tick_count) << i;
@@ -131,6 +160,11 @@ int main(int argc, char **argv) {
     putchar('}');
     any = 1;
   }
+
+  printf("],\"heard\":[");
+  rewind(heard);
+  for (int ch; (ch = fgetc(heard)) != EOF; ) putchar(ch);
+  fclose(heard);
 
   /* 4) how it all is at the end */
   printf("],\"pulsers\":[");

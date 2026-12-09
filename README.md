@@ -68,7 +68,7 @@ the left hand:
 | --- | --- |
 | Upper button (B; Touch: Y), held | listen while you say what you want ("add a lead on the mod voice", "make it darker"); with changes on show, say what to change in them. The whole patch goes with it, so "the counter" or "twice as fast" needs no explaining |
 | Lower button (A; Touch: X), with changes on show | yes: they go in, all together, while it plays |
-| Upper button, a tap | no: drop the changes, or stop waiting for them. With nothing on show: offer to put back what the last yes changed |
+| Upper button, a tap | no: drop the changes, or drop a request asked by mistake while it is worked on. With nothing on show: offer to put back what the last yes changed |
 
 On the board, settings that change are cyan ("CUTOFF 12000 > 7000"), new lines of code green, and what goes red. "This" means
 the block chosen on the board; after a yes that only changed others, the board goes to the first of them. Putting back undoes

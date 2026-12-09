@@ -30,15 +30,23 @@ static void wait_ms(int ms) { for (int i = 0; i < ms; i += 10) frame(); }
 static void hold_b(int ms) { left->secondary = 1; wait_ms(ms); left->secondary = 0; frame(); }
 static void press_a(void) { left->primary = 1; frame(); left->primary = 0; frame(); }
 
-/* The helper's side: what was asked, and answering it. */
-static int asked_id, asked_blk, asked_patch, asked_changes, asked_sound;
-static char patch[PATCH_TEXT_BUF], pending[PATCH_TEXT_BUF];
+/* The helper's side: what was asked or dropped, and answering it. */
+static int asked_id, asked_blk, asked_patch, asked_changes, asked_history, asked_sound, dropped_id;
+static char patch[PATCH_TEXT_BUF], pending[PATCH_TEXT_BUF], history[TALK_HISTORY * TALK_ENTRY];
+/* Everything on its way to the helper: drops, then a request. 1 if there was a whole request, and nothing after it. */
 static int read_ask(void) {
-  char *line = (char *)t.out, *end = memchr(t.out, '\n', 64);
-  if (!end || sscanf(line, "ask %d %d %d %d %d", &asked_id, &asked_blk, &asked_patch, &asked_changes, &asked_sound) != 5) return 0;
-  snprintf(patch, sizeof patch, "%.*s", asked_patch, end + 1);
-  snprintf(pending, sizeof pending, "%.*s", asked_changes, end + 1 + asked_patch);
-  int whole = t.nout == (int)(end + 1 - line) + asked_patch + asked_changes + asked_sound;
+  char *at = (char *)t.out, *end;
+  int got = 0;
+  while (at < (char *)t.out + t.nout && (end = memchr(at, '\n', 96)) != NULL) {
+    if (sscanf(at, "drop %d", &dropped_id) == 1) { at = end + 1; continue; }
+    if (sscanf(at, "ask %d %d %d %d %d %d", &asked_id, &asked_blk, &asked_patch, &asked_changes, &asked_history, &asked_sound) != 6) return 0;
+    snprintf(patch, sizeof patch, "%.*s", asked_patch, end + 1);
+    snprintf(pending, sizeof pending, "%.*s", asked_changes, end + 1 + asked_patch);
+    snprintf(history, sizeof history, "%.*s", asked_history, end + 1 + asked_patch + asked_changes);
+    at = end + 1 + asked_patch + asked_changes + asked_history + asked_sound;
+    got = 1;
+  }
+  int whole = got && at == (char *)t.out + t.nout;
   t.sent = t.nout;                       /* (the pipe took it) */
   return whole;
 }
@@ -114,6 +122,10 @@ int main(void) {
   left->primary = 0; frame();
   CHECK(!talk_uses_a(&t), "let go, the button is the pulser's again");
   CHECK(d.ed.nundo == 1 && !strcmp(d.ed.undo[0].text, OLD), "the editor's Ctrl+Z has the old code");
+  CHECK(!asked_history, "the first request has no history");
+  CHECK(t.nhistory == 1 && strstr(t.history[0], "\"an octave lower\"") && strstr(t.history[0], "Plays C3.")
+        && strstr(t.history[0], "said yes") && strstr(t.history[0], "reg CUTOFF 9000") && strstr(t.history[0], "> C4 PITCH !"),
+        "a yes is remembered: the words, the sentence, and what would take it back (the old code)");
 
   /* 4) taking it back, all of it: a tap offers that, and yes does it. And that can be taken back too. */
   hold_b(100);
@@ -123,6 +135,7 @@ int main(void) {
   CHECK(fez_reg_read(&s, REG_CUTOFF) == 9000 && !s.pulsers[0].on, "and the settings");
   hold_b(100); wait_ms(600); press_a();
   CHECK(!strcmp(SRC(3), LOWER) && s.pulsers[0].on, "and back again");
+  CHECK(t.nhistory == 3 && strstr(t.history[1], "took back") && strstr(t.history[2], "took back"), "a putting back is remembered as one");
 
   /* 5) no, and saying more */
   get("Opens it.", "reg CUTOFF 20000\n");
@@ -131,8 +144,13 @@ int main(void) {
   CHECK(read_ask() && !strcmp(pending, "reg CUTOFF 20000\n") && strstr(patch, "reg CUTOFF 7000"), "held with changes on show: asks about those, for the patch without them");
   answer("changes", asked_id, "Opens it less.", "reg CUTOFF 15000\n");
   CHECK(t.state == TALK_SHOW && t.ch.n == 1 && t.ch.c[0].value == 15000 && t.ch.c[0].was == 7000, "the newer ones, against the synth");
+  CHECK(strstr(history, "said yes") && strstr(history, "took back") && strstr(history, "said what to change in it"),
+        "the history goes with the request, saying more about the changes on show among it");
   hold_b(100);
   CHECK(t.state == TALK_IDLE && fez_reg_read(&s, REG_CUTOFF) == 7000, "a tap: no, and nothing changed");
+  CHECK(strstr(t.history[t.nhistory - 1], "said no") && strstr(t.history[t.nhistory - 1], "reg CUTOFF 15000"), "a no is remembered, with what was turned down");
+  for (int i = 0; i < TALK_HISTORY; i++) { get("Opens it.", "reg CUTOFF 20000\n"); wait_ms(600); hold_b(100); }
+  CHECK(t.nhistory == TALK_HISTORY && strstr(t.history[0], "Opens it."), "only the last few are remembered");
 
   /* 6) new parts in other blocks: all go in at once, and the board goes to the first of them */
   get("Two parts.", "reg BP7 1\nblock 7\n> 1 S1 !\nblock 9\n> 2 S2 !\nremove block 5\n");
@@ -149,10 +167,16 @@ int main(void) {
 
   /* 8) answers that do not fit: given up, about a changed patch, or wrong */
   hold_b(1000); wait_ms(250); read_ask();
+  int nh = t.nhistory;
   hold_b(100);
+  CHECK(t.state == TALK_IDLE && !strcmp(t.note, "DROPPED") && t.nout > t.sent, "a tap while it is worked on: dropped");
+  read_ask();
+  CHECK(dropped_id == asked_id, "and the helper is told, so it need not finish");
   answer("changes", asked_id, "Late.", NEW);
-  CHECK(t.state == TALK_IDLE, "given up with a tap: its answer is dropped");
+  CHECK(t.state == TALK_IDLE && t.nhistory == nh, "its answer is dropped, and it is not in the history");
   hold_b(1000); wait_ms(250); read_ask();
+  hold_b(1000); wait_ms(250);
+  CHECK(read_ask() && dropped_id == asked_id - 1, "asked again before the answer came: the first is dropped");
   answer("changes", asked_id - 1, "Old.", NEW);
   CHECK(t.state == TALK_WAIT, "an answer to an earlier request is dropped");
   answer("changes", asked_id, "Wrong.", "reg CUTOFF 1\nblock 3\n> 1 FOO !\n");
@@ -170,6 +194,9 @@ int main(void) {
   snprintf(d.loaded_name, sizeof d.loaded_name, "Another");
   frame();
   CHECK(t.state == TALK_IDLE, "another patch loaded: the changes were for the old one, and go");
+  hold_b(1000); wait_ms(250); read_ask();
+  CHECK(!asked_history && t.nhistory == 0, "and so does the history");
+  hold_b(100);
   hold_b(100);
   CHECK(t.state == TALK_IDLE, "and what was done to the old one is not taken back in the new one");
   hold_b(1000); wait_ms(250); read_ask();

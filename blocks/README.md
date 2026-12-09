@@ -71,6 +71,36 @@ Opus 5.5 at low effort in its fast mode, typed, not spoken:
 - **In the headset**: Josh played the performance script by voice in the headset and said it "worked really great" (Josh, 9 Dec
   2026). That is the whole of the report so far: which lines needed a second try, and how it sounded, are not written down yet.
 
+## A history, routes, and dropping a request (9 Dec 2026)
+
+After playing the script in the headset, Josh found three things (Josh, 9 Dec 2026):
+
+- **A correction could not be understood.** He asked for the lead's notes to be picked by the automaton's density; the answer
+  made the notes from the density instead of choosing among the ones the lead had, and after a yes those were gone from the
+  patch, so "no, from the notes it had" had nothing to go on. Now fez-xr keeps what became of the last six requests and sends it
+  with each one (src/talk.h): the words, the sentence, yes or no, the changes a no turned away and the lines that would take a
+  yes back. Tried with that case made up again: the lead of `TWO_PARTS` (cases.py), a yes to changes that put `CADENS @ 8 / C4 + MDPITCH !`
+  in place of its notes, then "no, I meant pick from the notes it was already playing". Opus low fast without the
+  history took the bass line's notes twice out of two; with it, it went back to the lead's own colour 10 over G4 both times, with
+  the density choosing among them.
+- **It wrote code where a route would do.** The instructions now say to use a route when a setting should follow something
+  that moves, and to keep what a part has when it is to be driven by a new source. Neither line has been shown to make a
+  difference: five such requests on the Eighths patch, three times each, came out the same with the old instructions and the new
+  (routes for the filter wobble, the envelope on the fold, the LFO on the lead's pitch and the automaton on the echo; code for
+  the attractor on the bass's fold, which has to be code since the kick shares that voice), and the density request on
+  `TWO_PARTS` kept the lead's notes three times out of three with the old instructions too. The request Josh saw go to code is
+  not known, so it has not been tried again.
+- **A request asked by mistake could not be dropped.** A tap while it is worked on did drop it, but nothing said so; now the
+  strip says it, a tap says "DROPPED", and the helper is told, so it does not ask the model if it has not yet, or try again.
+  (A request the model is already working on runs to its end at the API: there is no stopping it from here.)
+
+The new instructions made the model gate the lead through a smoothed value routed to MDLVL, which the tresillo check could
+not hear: fez-play reported what blocks write, not what routes add. It now also reports the registers routes go to as the
+voice has them, at every tick one changes ("heard"), and the gate check listens to that. With that mended, today's runs
+(`results/2026-12-09-1500.md` to `-1505.md`, scored again: each says so at its top): the cases 26 and 27 of 27, and the
+performance 32 of 32 in four runs. The one wrong case ("finer") had a kick that used SKIP the wrong way round, so it played
+on the wrong sixteenths: the model's mistake, and not about routes.
+
 ## One block, given the whole patch, and which model is quickest (7 Dec 2026)
 
 (Before the answer was changes to the whole patch: the model wrote one block again. `git show 2c355e9` has that code.)

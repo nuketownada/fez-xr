@@ -36,7 +36,44 @@ static void say(Talk *t, const char *text) {
   t->note_until = t->now + NOTE_MS;
 }
 
+/* ---------------------------------------------------------------- the history */
+
+/* Remember what became of a request, for the next ones: `what`, in a sentence or two, then the changes it is about (NULL:
+   none) in a fenced block, as the model writes them. When TALK_HISTORY are remembered, the oldest is forgotten. */
+static void remember(Talk *t, const char *what, const char *changes) {
+  if (t->nhistory == TALK_HISTORY) {
+    memmove(t->history[0], t->history[1], (TALK_HISTORY - 1) * sizeof t->history[0]);
+    t->nhistory--;
+  }
+  char *e = t->history[t->nhistory++];
+  int n = snprintf(e, TALK_ENTRY, "%s\n", what);
+  if (!changes || !changes[0] || n >= TALK_ENTRY) return;
+  int room = TALK_ENTRY - n - 32, len = (int)strlen(changes);       /* (32: the fences and "(and more)") */
+  if (len <= room) snprintf(e + n, (size_t)(TALK_ENTRY - n), "```\n%s```\n", changes);
+  else snprintf(e + n, (size_t)(TALK_ENTRY - n), "```\n%.*s\n(and more)\n```\n", room, changes);
+}
+
+/* What the player said and what was offered, as the history puts it: the start of an entry. */
+static void request_words(const Talk *t, char *out, size_t cap, const char *then) {
+  snprintf(out, cap, "They said \"%s\". You offered: %s %s", t->heard[0] ? t->heard : "(not heard)", t->summary, then);
+}
+
 /* ---------------------------------------------------------------- asking, and the answer */
+
+/* Add bytes to the messages on their way to the helper. (`out` has room for a drop and a whole request, the most there is
+   at once: ask() waits until the last request has gone.) */
+static void put(Talk *t, const void *bytes, int n) {
+  if (t->sent == t->nout) t->nout = t->sent = 0;                  /* all gone: start at the beginning again */
+  memcpy(t->out + t->nout, bytes, (size_t)n);
+  t->nout += n;
+}
+
+/* Tell the helper that the request being worked on is given up, so that it need not ask the model. Its answer, if one comes,
+   is dropped here anyway (its number is old). */
+static void drop(Talk *t) {
+  char line[32];
+  put(t, line, snprintf(line, sizeof line, "drop %d\n", t->id));
+}
 
 /* The whole patch as it plays now, as FEZ would save it. Returns its length (0 if it does not fit: then the block goes alone). */
 static int patch_text(const Desk *d, char *out, size_t cap) {
@@ -46,19 +83,38 @@ static int patch_text(const Desk *d, char *out, size_t cap) {
   return n < 0 ? 0 : n;
 }
 
-/* Send the sound, with the patch, and the changes on show if it is about those ("... but slower"). */
+/* Send the sound, with the patch, the history, and the changes on show if it is about those ("... but slower"). */
 static void ask(Talk *t, Desk *d) {
+  static char patch[PATCH_TEXT_BUF], history[TALK_HISTORY * TALK_ENTRY];   /* (large: kept off the stack) */
+  char line[96], s[TALK_TEXT * 2 + 200];
+  /* 1) what is still on its way, or is not wanted any more */
   if (t->sent < t->nout) { say(t, "STILL SENDING THE LAST ONE"); t->buzz = BUZZ_WRONG; return; }
-  static char patch[PATCH_TEXT_BUF];                               /* (large: kept off the stack) */
   int np = patch_text(d, patch, sizeof patch), nc = t->state == TALK_SHOW ? (int)strlen(t->fresh) : 0;
   if (!np) { say(t, "THIS PATCH IS TOO LONG TO SEND"); t->buzz = BUZZ_WRONG; return; }
+  if (t->state == TALK_WAIT) drop(t);                              /* asked again before the answer came: that one is given up */
+  if (t->state == TALK_SHOW && !t->back) {                         /* saying what to change in the changes on show */
+    request_words(t, s, sizeof s, "They said what to change in it: the next request.");
+    remember(t, s, NULL);
+  }
+  if (strcmp(t->patch, d->loaded_name) != 0) {                    /* another patch: what was done to the last one is no help, */
+    t->nhistory = 0;                                               /* and cannot be taken back in this one */
+    t->undo[0] = '\0';
+  }
   snprintf(t->patch, sizeof t->patch, "%s", d->loaded_name);
   memcpy(t->base, d->ed.text, sizeof t->base);
-  t->nout = snprintf((char *)t->out, 64, "ask %d %d %d %d %d\n", ++t->id, d->ed.blk, np, nc, t->nsound);
-  memcpy(t->out + t->nout, patch, (size_t)np); t->nout += np;
-  memcpy(t->out + t->nout, t->fresh, (size_t)nc); t->nout += nc;
-  memcpy(t->out + t->nout, t->sound, (size_t)t->nsound); t->nout += t->nsound;
-  t->sent = t->arrived = 0;
+
+  /* 2) the history, oldest first, a blank line between */
+  int nh = 0;
+  history[0] = '\0';
+  for (int i = 0; i < t->nhistory; i++) nh += snprintf(history + nh, sizeof history - (size_t)nh, "%s%s", i ? "\n" : "", t->history[i]);
+
+  /* 3) the message */
+  put(t, line, snprintf(line, sizeof line, "ask %d %d %d %d %d %d\n", ++t->id, d->ed.blk, np, nc, nh, t->nsound));
+  put(t, patch, np);
+  put(t, t->fresh, nc);
+  put(t, history, nh);
+  put(t, t->sound, t->nsound);
+  t->arrived = t->back = 0;
   t->heard[0] = t->note[0] = '\0';
   go(t, TALK_WAIT);
 }
@@ -145,6 +201,12 @@ static void accept(Talk *t, Desk *d) {
   }
   if (!changes_undo(&t->ch, d->synth, t->undo, sizeof t->undo)) t->undo[0] = '\0';
   changes_apply(&t->ch, d->synth);
+  char s[TALK_TEXT * 2 + 200];
+  if (t->back) remember(t, "They took back what the request before this one did: the patch is as it was before it.", NULL);
+  else {
+    request_words(t, s, sizeof s, t->undo[0] ? "They said yes, so it is in the patch. These changes would take it back:" : "They said yes, so it is in the patch.");
+    remember(t, s, t->undo);
+  }
   t->done = t->ch;
   int first = -1;
   for (int b = NUM_BLOCKS - 1; b >= 0; b--) {
@@ -165,6 +227,7 @@ static void offer_undo(Talk *t, Desk *d) {
   snprintf(t->fresh, sizeof t->fresh, "%s", t->undo);
   snprintf(t->summary, sizeof t->summary, "Puts it back as it was before.");
   t->heard[0] = '\0';
+  t->back = 1;
   show(t, d);
 }
 
@@ -193,7 +256,17 @@ void talk_update(Talk *t, Desk *d, const XrHand hands[2], double now_ms) {
     else {
       t->listening = 0;
       if (t->state == TALK_IDLE) offer_undo(t, d);
-      else go(t, TALK_IDLE);
+      else if (t->state == TALK_WAIT) {                            /* asked for by mistake: drop it */
+        drop(t);
+        go(t, TALK_IDLE);
+        say(t, "DROPPED");
+        t->buzz = BUZZ_YES;
+      } else {                                                     /* no */
+        char s[TALK_TEXT * 2 + 200];
+        request_words(t, s, sizeof s, "They said no, so none of it went in. It was:");
+        if (!t->back) remember(t, s, t->fresh);
+        go(t, TALK_IDLE);
+      }
     }
   }
   if (t->tail && now_ms >= t->tail_until) { t->listening = t->tail = 0; ask(t, d); }
@@ -363,8 +436,8 @@ void talk_draw(const Talk *t, uint32_t *pixels, int w, int h) {
   int y = h - 50, ink = COL_AMB;
   if (t->state == TALK_SHOW) draw_changes(t, &c);
   if (t->listening) { snprintf(s, sizeof s, t->nsound < TALK_MAX_SOUND ? "LISTENING" : "THAT IS ALL I CAN TAKE: LET GO"); ink = COL_GRN; }
-  else if (t->state == TALK_WAIT && t->heard[0]) snprintf(s, sizeof s, "WORKING ON IT (%d S): %s", (int)((t->now - t->since) / 1000), t->heard);
-  else if (t->state == TALK_WAIT) snprintf(s, sizeof s, "HEARING WHAT YOU SAID");
+  else if (t->state == TALK_WAIT && t->heard[0]) snprintf(s, sizeof s, "WORKING ON IT (%d S), TAP LEFT B/Y TO DROP IT: %s", (int)((t->now - t->since) / 1000), t->heard);
+  else if (t->state == TALK_WAIT) snprintf(s, sizeof s, "HEARING WHAT YOU SAID (TAP LEFT B/Y TO DROP IT)");
   else if (t->state == TALK_SHOW) snprintf(s, sizeof s, "LEFT A/X: YES, DO IT      LEFT B/Y: TAP FOR NO, HOLD TO SAY MORE");
   else if (t->now < t->note_until) { snprintf(s, sizeof s, "%s", t->note); ink = COL_CYN; }
   else return;

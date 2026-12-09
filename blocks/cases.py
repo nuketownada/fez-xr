@@ -34,7 +34,8 @@ SIXTEENTH = 60000 / 138 / 4           # milliseconds, at the performance's 138 b
 
 class Playing:
     """What build/fez-play reports (fez_play.c), easier to ask about. `steps` has a dict for each moment something happened:
-    ms, pulsers (a bit for each that fired), gates (notes started on the main voice) and regs, every register as it was then."""
+    ms, pulsers (a bit for each that fired), gates (notes started on the main voice) and regs, every register as it was then,
+    `heard` is the registers routes go to, as the voice has them (with what the routes add), at every tick one changes."""
 
     def __init__(self, report):
         self.start, self.pulsers, self.patch = report["start"], report["pulsers"], report["patch"]
@@ -43,6 +44,7 @@ class Playing:
         for step in report["steps"]:
             regs = {**regs, **step["regs"]}
             self.steps.append({**step, "regs": regs})
+        self.heard = report["heard"]                                      # [ms, {register: value}], as fez_play.c has it
         self.end = regs
         self.notes = [s for s in self.steps if s["gates"]]                 # the main voice's
 
@@ -57,12 +59,17 @@ class Playing:
         """A register at each beat of a pulser."""
         return [s["regs"][name] for s in self.beats(pulser)]
 
-    def sampled(self, name, every, offset):
-        """A register at even times, `every` ms apart: what it was set to by then."""
+    def sampled(self, name, every, offset, heard=False):
+        """A register at even times, `every` ms apart: what it was set to by then. With `heard`, as the voice has it, with
+        what the routes add (if no route goes to it, that is what was written)."""
+        if heard and any(name in values for _, values in self.heard):
+            changes = [(ms, values[name]) for ms, values in self.heard if name in values]
+        else:
+            changes = [(s["ms"], s["regs"][name]) for s in self.steps]
         out, i, value, ms = [], 0, self.start[name], offset
         while ms < SECONDS * 1000:
-            while i < len(self.steps) and self.steps[i]["ms"] <= ms:
-                value = self.steps[i]["regs"][name]
+            while i < len(changes) and changes[i][0] <= ms:
+                value = changes[i][1]
                 i += 1
             out.append(value)
             ms += every
@@ -455,8 +462,8 @@ def hear_lead(p, kick, after):
 
 
 def tresillo(p, kick):
-    """Does the mod voice's level come on three, three and two sixteenths apart, over and over?"""
-    level = p.sampled("MDLVL", SIXTEENTH, kick[0] + SIXTEENTH / 2)
+    """Does the mod voice's level, as heard, come on three, three and two sixteenths apart, over and over?"""
+    level = p.sampled("MDLVL", SIXTEENTH, kick[0] + SIXTEENTH / 2, heard=True)
     on = [v > max(level) / 2 for v in level]
     starts = [i for i in range(1, len(on)) if on[i] and not on[i - 1]]
     gaps = [b - a for a, b in zip(starts, starts[1:])]
