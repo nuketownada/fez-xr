@@ -55,6 +55,12 @@ int main(void) {
   fez_reg_write(&s, REG_LPG, 7000);
   glide_release(&g, &s);
   CHECK(reg(REG_LPG) == 7000, "a second release leaves LPG alone");
+  /* 6) a scale past the first eight, as the stick plays it: 0x13 is the blues (0 3 5 6 7 10). Before FEZ 0.10.1 a scale
+        above 7 counted as 7, and the glide kept that rule after FEZ dropped it, so it pulled toward the wrong notes. */
+  fez_reg_write(&s, REG_STKSCALE, 0x13);
+  CHECK(fez_scale_degree(reg(REG_STKSCALE), 1) == 768, "the test assumes the blues' second degree is three semitones up");
+  glide_play(&g, &s, 2.9, 1, 1);
+  CHECK(abs(reg(REG_PITCH) - (root + 768)) < 8, "full snap in the blues: near its minor third the pitch sits on it");
 
   if (fails) { printf("%d glide test(s) failed\n", fails); return 1; }
   printf("glide tests ok\n");

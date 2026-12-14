@@ -30,7 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "desk.h"
-#include "pad.h"
+#include "wordpick.h"
 #include "xr.h"
 #include "scene.h"
 #include "theremin.h"
@@ -52,7 +52,7 @@ static int recording_speech;       /* --record */
 static Talk talk;
 static int talking;                /* --talk */
 static Desk desk;
-static Pad pad;
+static WordPick pick;               /* the F3 palette of words in the editor, as on FEZ's desktop */
 static SDL_Mutex *lock;
 static uint32_t pixels[PANEL_W * PANEL_H];
 static uint32_t board_pixels[BOARD_W * BOARD_H];   /* (a panel's size too: scene.h sends both alike) */
@@ -157,7 +157,7 @@ static void key_event(const SDL_KeyboardEvent *e) {
   else if (e->repeat && (mods & MOD_CTRL) && (key == '7' || key == '8' || key == '9' || key == '0')) { /* a held pulser key fires once */ }
   else if (e->repeat && key == KEY_ESC && (mods & MOD_SHIFT)) { /* a held mute must not flicker */ }
   else if (key != KEY_NONE && (key >= 256 || (mods & (MOD_CTRL | MOD_ALT)))) {   /* plain letters come as text instead */
-    if (!pad_desk_key(&pad, key, mods)) desk_key(&desk, key, mods);
+    if (!wordpick_desk_key(&pick, key, mods)) desk_key(&desk, key, mods);
   }
   SDL_UnlockMutex(lock);
 }
@@ -278,7 +278,7 @@ int main(int argc, char **argv) {
   /* 1) the synth and its screens, as the desktop app sets them up */
   fez_init(&synth, (uint32_t)SDL_GetTicks() | 1);
   desk_init(&desk, &synth);
-  pad_palette_init(&pad, &desk);                                /* the F3 palette of words in the editor */
+  wordpick_init(&pick, &desk);                                  /* the F3 palette of words in the editor */
   desk.scope = scope_ring; desk.scope_head = &scope_head;
   desk_set_canvas(&desk, pixels, PANEL_W, PANEL_H);
   const char *home = getenv("HOME");                             /* the same patch folder as the desktop app: ~/FEZ/patches/ */
@@ -357,7 +357,7 @@ int main(int argc, char **argv) {
       else if (ev.type == SDL_EVENT_TEXT_INPUT) {
         SDL_LockMutex(lock);
         for (const char *t = ev.text.text; *t; t++)
-          if ((unsigned char)*t >= 32 && (unsigned char)*t < 127 && !pad_desk_text(&pad, *t)) desk_text(&desk, *t);
+          if ((unsigned char)*t >= 32 && (unsigned char)*t < 127 && !wordpick_desk_text(&pick, *t)) desk_text(&desk, *t);
         SDL_UnlockMutex(lock);
       } else if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         SDL_LockMutex(lock); desk_all_notes_off(&desk); SDL_UnlockMutex(lock);   /* the key ups will never come */
@@ -406,7 +406,7 @@ int main(int argc, char **argv) {
 
     /* 8) without the lock: the FEZ picture, then the scene around it */
     if (recording_speech) { speech_write(&speech); speech_draw(&speech, pixels, PANEL_W, PANEL_H); }
-    else { desk_draw(&desk); pad_desk_draw(&pad); }
+    else { desk_draw(&desk); wordpick_desk_draw(&pick); }
     if (!recording_speech) board_paint(&board, &desk, board_pixels);
     if (talking) talk_draw(&talk, board_pixels, BOARD_W, BOARD_TEXT_H);   /* over the code, above the tiles */
     scene_begin(&sc);

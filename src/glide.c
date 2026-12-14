@@ -5,10 +5,12 @@
 
 void glide_init(Glide *g) { memset(g, 0, sizeof *g); }
 
-/* Degree k (any integer) of the STICKS scale or colour, as 8.8 above STKROOT: the same degrees the stick plays. */
+/* Degree k (any integer) of the STICKS scale or colour, as 8.8 above STKROOT: the same degrees the stick plays, read as
+   FEZ's stick reads them (play.c). STKSCALE is a colour (0..15) when STKTYPE is 1, else a scale number 0xGI, a group and a
+   scale in it, which FEZ wraps round itself (since FEZ 0.10.1; before, a scale above 7 counted as 7). */
 static int degree(FezSynth *s, int k) {
   int scale = fez_reg_read(s, REG_STKSCALE);
-  return fez_reg_read(s, REG_STKTYPE) ? fez_colour_degree(scale, k) : fez_scale_degree(scale > 7 ? 7 : scale, k);
+  return fez_reg_read(s, REG_STKTYPE) ? fez_colour_degree(scale & 15, k) : fez_scale_degree(scale, k);
 }
 
 /* The pull toward the scale. x is the pitch asked for (8.8 above the root). Between the two degrees either side of it,
