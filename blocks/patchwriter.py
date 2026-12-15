@@ -138,11 +138,17 @@ def manual_text(path):
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()
 
 
+def system_text(manual):
+    """What the model is told about its job: the instructions, then FEZ's manual. With no manual (""), the instructions
+    alone: what a model fine-tuned on FEZ is told (fez-distill's training examples, and eval.py --no-manual), as it is to
+    know FEZ itself."""
+    return INSTRUCTIONS + "\n\n<manual>\n" + manual + "\n</manual>" if manual else INSTRUCTIONS
+
+
 def system_prompt(manual):
-    """The instructions and the manual, marked for caching: they are the same for every request, so after the first
-    the API reads them from its cache at a tenth of the price."""
-    return [{"type": "text", "text": INSTRUCTIONS + "\n\n<manual>\n" + manual + "\n</manual>",
-             "cache_control": {"type": "ephemeral"}}]
+    """system_text, marked for caching: it is the same for every request, so after the first the API reads it from its
+    cache at a tenth of the price."""
+    return [{"type": "text", "text": system_text(manual), "cache_control": {"type": "ephemeral"}}]
 
 
 def play(patch, changes="", seconds=16):
@@ -242,7 +248,8 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
     Returns a dict: the last answer as written ("answer"), its summary and changes (changes None if there were none to be found in the answer, ""
     if it changes nothing), what FEZ made of them, how many attempts it took, the tokens used, and how long it took: without
     the waits for a busy service (each call says how many tries failed, and those waits are in "waited")."""
-    manual = manual or manual_text(os.environ["FEZ_MANUAL"])
+    if manual is None:                    # (not given: FEZ's own; "" is no manual at all, see system_text)
+        manual = manual_text(os.environ["FEZ_MANUAL"])
     if options is None:
         options = DEFAULT_OPTIONS if model == DEFAULT_MODEL else {}
     messages = [{"role": "user", "content": request_text(request, patch, chosen, pending, history)}]

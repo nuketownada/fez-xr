@@ -87,6 +87,8 @@ messages("an octave lower", model)
 check("already offered" not in model.asked[0][0]["content"], "with nothing on show, nothing is said of it")
 check("<history>" not in model.asked[0][0]["content"], "with no history, nothing is said of it")
 check(model.asked[0][0]["content"] == helper.patchwriter.request_text("an octave lower", PATCH, 3), "the request as request_text words it")
+check(helper.patchwriter.system_text("") == helper.patchwriter.INSTRUCTIONS and "<manual>\nthe manual\n</manual>" in
+      helper.patchwriter.system_text("the manual"), "with no manual, the instructions alone; with one, the manual after them")
 r = helper.patchwriter.write_changes(Model(GOOD), "an octave lower", PATCH, 3, manual="the manual", model="another", options={})
 check(r["answer"] == GOOD, "the answer as the model wrote it comes back too")
 model = Model(GOOD)

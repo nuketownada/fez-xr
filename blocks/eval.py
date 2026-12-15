@@ -202,6 +202,8 @@ def main():
     ap.add_argument("--performance", action="store_true", help="the script, request after request, instead of the cases")
     ap.add_argument("--reference", action="store_true", help="check the checks against our own changes; no model")
     ap.add_argument("--rescore", metavar="REPORT", help="score the answers in a report again, by today's checks; no model")
+    ap.add_argument("--no-manual", action="store_true", help="no manual in the prompt: for a model fine-tuned on FEZ "
+                    "(the instructions alone, as fez-distill's training examples have)")
     ap.add_argument("--provider", help="through OpenRouter: only this provider serves the model (as its endpoints list names it)")
     ap.add_argument("--heard", metavar="FILE:MODEL:SET", help="instead of the typed requests, what Whisper heard: a file from "
                     "transcribe.py --out, the Whisper model and the set, such as heard.json:small.en:drone")
@@ -222,7 +224,7 @@ def main():
     # The SDK's own retries are off: patchwriter.ask_model tries again itself, and keeps the waits out of the times. A provider
     # through OpenRouter may be busy for a while (429); pinned to one (--provider) there is nowhere else to go, hence 8 tries.
     client = anthropic.Anthropic(max_retries=0)
-    manual = patchwriter.manual_text(os.environ["FEZ_MANUAL"])
+    manual = "" if a.no_manual else patchwriter.manual_text(os.environ["FEZ_MANUAL"])
     models = a.models.split(",")
     settings = {m: model_settings(m, a.effort) for m in models}
     if a.provider:                             # OpenRouter: only this provider, so its cache stays warm and the model is one build
@@ -245,7 +247,7 @@ def main():
 
     def write_report(summary):
         with open(path, "w") as f:
-            f.write(f"# Changing patches, {stamp}\n\n{'The performance' if a.performance else str(len(cases)) + ' cases'}, {a.trials} trial(s) each, {a.retries} retry, {a.effort} effort unless it says.{' Requests as heard: ' + os.path.basename(a.heard) if a.heard else ''}\n\n")
+            f.write(f"# Changing patches, {stamp}\n\n{'The performance' if a.performance else str(len(cases)) + ' cases'}, {a.trials} trial(s) each, {a.retries} retry, {a.effort} effort unless it says.{' Requests as heard: ' + os.path.basename(a.heard) if a.heard else ''}{' No manual in the prompt.' if a.no_manual else ''}\n\n")
             f.write("\n".join(summary) + "\n\n" + "\n".join(lines))
 
     def note(model, name, request, r, why):
