@@ -159,10 +159,11 @@
       '';
 
       # `nix run .#talk`: the app, with the patch changed by voice. Arguments go to fez-xr: `nix run .#talk -- --mic Valve`.
-      # `nix run .#talk-cuda` hears on Signi's card (an RTX 4000 Ada, CUDA capability 8.9). Elsewhere, choose with the package's
+      # `nix run .#talk-cuda` hears on Signi's card (an RTX 4000 Ada, CUDA capability 8.9), with small.en: on the card it is nearly
+      # as quick as base.en, and heard best (Josh, 14 Dec 2026). Elsewhere, choose with the package's
       # options: `fez-xr.packages.x86_64-linux.talk.override { whisperBackend = "cuda"; cudaCapabilities = [ "8.6" ]; }`,
       # and whisperModel = "small.en" for the model that hears best (see `whisper` and `whisper-model` above for the choices).
-      signi-cuda = { whisperBackend = "cuda"; cudaCapabilities = [ "8.9" ]; };
+      signi-cuda = { whisperBackend = "cuda"; cudaCapabilities = [ "8.9" ]; whisperModel = "small.en"; };
       talk = pkgs: args: pkgs.writeShellScriptBin "fez-xr-talk" ''
         exec ${with-sky pkgs}/bin/fez-xr-with-sky --talk ${helper pkgs args}/bin/fez-xr-helper "$@"
       '';
