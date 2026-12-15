@@ -40,6 +40,12 @@ profile from `ant auth login`. Every case once costs about 2 cents on Haiku, 25 
 a dollar on Opus in its fast mode. `eval.py` prints
 an estimate for each run, worked out from the tokens the API reports.
 
+A model on this machine instead: llama-server answers in the same form as Anthropic's API, so point the SDK at it and give
+the model a name with no colons in it (one model loaded answers to any name). Its context must hold the instructions and
+FEZ's manual, about 44,000 tokens, and the answer with its thinking: `-c 65536 -np 1`.
+
+    ANTHROPIC_BASE_URL=http://localhost:8080 ANTHROPIC_API_KEY=local python3 blocks/eval.py --models gemma
+
 ## What the scores mean
 
 Each request comes out one of three ways: right first time; right after FEZ's complaint went back to the model (a name that is
@@ -100,6 +106,20 @@ voice has them, at every tick one changes ("heard"), and the gate check listens 
 (`results/2026-12-09-1500.md` to `-1505.md`, scored again: each says so at its top): the cases 26 and 27 of 27, and the
 performance 32 of 32 in four runs. The one wrong case ("finer") had a kick that used SKIP the wrong way round, so it played
 on the wrong sixteenths: the model's mistake, and not about routes.
+
+## A model on Signi: Gemma 4 12B (14 Dec 2026)
+
+To see whether the patch could be changed with nothing leaving the machine, Gemma 4 12B (Q4, from unsloth) ran the cases in
+llama-server on Signi's RTX 4000 Ada (12 GB). Josh stopped it after 17 of the 27: far too slow for voice control
+(`results/2026-12-14-gemma.md`, scores only, since the answers were lost when it was stopped).
+
+| | right first time | right after retry | wrong | median time | right first time, median |
+|---|---|---|---|---|---|
+| Gemma 4 12B, 17 of the 27 cases | 7 | 2 | 8 | 240 s | 64 s |
+
+- It thinks for thousands of tokens before answering, at about 31 a second; Opus answers the same cases in 1.5 s.
+- Its mistakes are mostly in the language: the same label written twice, a jump to a label that is not there, a word
+  given one number where it takes two. FEZ's complaint went back on eight, and fixed two.
 
 ## One block, given the whole patch, and which model is quickest (7 Dec 2026)
 

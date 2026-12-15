@@ -151,6 +151,17 @@ def main():
     spent = {m: cost(settings[m], ask(m, cases[0]["request"], patch_file(cases[0]["patch"]))["usage"]) for m in models}
     rows, lines = [], []
 
+    # The report: written again after every answer, so a run that is stopped part way (a slow model) keeps what it has done;
+    # the table goes at its top once the run is finished.
+    os.makedirs(a.report, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
+    path = os.path.join(a.report, f"{stamp}.md")
+
+    def write_report(summary):
+        with open(path, "w") as f:
+            f.write(f"# Changing patches, {stamp}\n\n{'The performance' if a.performance else str(len(cases)) + ' cases'}, {a.trials} trial(s) each, {a.retries} retry, {a.effort} effort unless it says.{' Requests as heard: ' + os.path.basename(a.heard) if a.heard else ''}\n\n")
+            f.write("\n".join(summary) + "\n\n" + "\n".join(lines))
+
     def note(model, name, request, r, why):
         """One answer, scored: right first time, right after FEZ's complaint, or wrong."""
         score = "wrong" if why else "first" if r["attempts"] == 1 else "retry"
@@ -159,6 +170,7 @@ def main():
         print(f"{model:18} {name:16} {score:6} {r['seconds']:5.1f} s  {why or ''}", flush=True)
         lines.extend([f"### {name} - {model} - {score}, {r['seconds']:.1f} s", "", f"> {request}", "", r["summary"], "",
                       "```", (r["changes"] or "(none)").rstrip(), "```", ""] + ([f"Wrong: {why}", ""] if why else []))
+        write_report(["(Not finished: the table comes at the end.)"])
 
     for t in range(a.trials):
         if a.performance:
@@ -188,12 +200,7 @@ def main():
                        f"{statistics.mean(seconds):.1f} | {tokens:.0f} | ${spent[model]:.3f} |")
     print("\n" + "\n".join(summary))
 
-    os.makedirs(a.report, exist_ok=True)
-    stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
-    path = os.path.join(a.report, f"{stamp}.md")
-    with open(path, "w") as f:
-        f.write(f"# Changing patches, {stamp}\n\n{'The performance' if a.performance else str(len(cases)) + ' cases'}, {a.trials} trial(s) each, {a.retries} retry, {a.effort} effort unless it says.{' Requests as heard: ' + os.path.basename(a.heard) if a.heard else ''}\n\n")
-        f.write("\n".join(summary) + "\n\n" + "\n".join(lines))
+    write_report(summary)
     print(f"\nreport: {os.path.relpath(path)}")
     return 0
 
