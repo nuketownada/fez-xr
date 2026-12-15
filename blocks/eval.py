@@ -11,10 +11,11 @@ Run inside `nix develop .#blocks`, after `make blocks`:
     python3 blocks/eval.py                              # the model the headset uses, every case once
     python3 blocks/eval.py --performance --trials 3
     python3 blocks/eval.py --models haiku:low,opus:low:fast --trials 3 --only arpeggio,climb
+    python3 blocks/eval.py --rescore blocks/results/2026-12-14-1758.md   # the answers in a report, scored by today's checks
 
 A model is written name:effort:how, the last two if they are wanted: haiku, sonnet or opus (or a whole model name); how hard
-it thinks (low, medium, high); and "quick", no thinking before the answer (Haiku and Sonnet), or "fast", the same model
-served faster at twice the price (Opus).
+it thinks (low, medium, high); and "quick", no thinking before the answer (Haiku and Sonnet, or a model in llama-server, such
+as qwen::quick), or "fast", the same model served faster at twice the price (Opus).
 
 For the times to be fair, every model is asked each case in turn, one request at a time, so a slow spell at the API falls
 on them all; and each is asked one thing first that is not counted, so that the manual is in its cache, as it is in the
@@ -28,6 +29,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import statistics
 import sys
 
@@ -49,8 +51,10 @@ def model_settings(text, effort):
     options = {}
     if how == "fast":
         options = {"speed": "fast"}
-    elif how == "quick":                       # (the two models spell "no thinking" differently)
+    elif how == "quick" and model.startswith("claude"):   # (the two models spell "no thinking" differently)
         options = {"thinking": {"type": "between_tools" if "sonnet" in model else "disabled"}}
+    elif how == "quick":                       # a model in llama-server: it ignores the API's thinking setting, but passes this
+        options = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}   # to the model's chat template
     elif how:
         sys.exit(f"{text}: {how}? It is quick, fast or nothing")
     return dict(model=model, effort=level or effort, options=options)
@@ -90,6 +94,36 @@ def judge_performance(n, patch, changes):
     return "; ".join(f"({k}) {why}" for k, why in hear_all(playing, n + 1)) or None, playing.patch
 
 
+def rescore(path):
+    """The cases' answers in a report, scored again by the checks and FEZ as they are now (no model is asked): for after a
+    check is mended, or the checker was wrong. A note goes at the top of the report; the marks below it stay the first
+    scoring's. Only an answer's last attempt is in a report, so an answer that is right now counts as "right", not "first"
+    or "retry". The performance is left alone: each of its requests is about the patch the one before left."""
+    text = open(path).read()
+    answers = re.findall(r"^### (.+?) - (\S+) - (first|retry|wrong), [\d.]+ s\n\n> .*?\n```\n(.*?)```", text, re.S | re.M)
+    by_name = {c["name"]: c for c in CASES}
+    counts, changed = {}, []
+    for name, model, was, changes in answers:
+        if name not in by_name:
+            continue                                            # (a performance step)
+        why = judge(by_name[name], None if changes.strip() == "(none)" else changes)
+        now = "wrong" if why else was if was != "wrong" else "right"
+        counts.setdefault(model, {"first": 0, "retry": 0, "right": 0, "wrong": 0})[now] += 1
+        if (now == "wrong") != (was == "wrong"):
+            changed.append(f"{name} ({model}): {was}, now {now}" + (f": {why}" if why else ""))
+        print(f"{model:18} {name:16} {was:6} -> {now:6} {why or ''}", flush=True)
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    note = [f"**Scored again** ({stamp}, `eval.py --rescore`): " + "; ".join(
+        f"{m}: {n['first']} right first time, {n['retry']} after the retry, {n['right']} right (the retry not known), {n['wrong']} wrong"
+        for m, n in counts.items()) + ". The marks below are the first scoring's." +
+        (" What changed: " + "; ".join(changed) + "." if changed else " Nothing changed."), ""]
+    lines = text.split("\n")
+    lines[2:2] = note                                           # under the title
+    open(path, "w").write("\n".join(lines))
+    print("\n" + note[0])
+    return 0
+
+
 def run_reference(cases):
     """Our own changes through the checks: each should pass, and changing nothing should not. A failure here is a mistake in a
     check or a reference."""
@@ -125,6 +159,7 @@ def main():
     ap.add_argument("--only", help="case names, separated by commas")
     ap.add_argument("--performance", action="store_true", help="the script, request after request, instead of the cases")
     ap.add_argument("--reference", action="store_true", help="check the checks against our own changes; no model")
+    ap.add_argument("--rescore", metavar="REPORT", help="score the answers in a report again, by today's checks; no model")
     ap.add_argument("--heard", metavar="FILE:MODEL:SET", help="instead of the typed requests, what Whisper heard: a file from "
                     "transcribe.py --out, the Whisper model and the set, such as heard.json:small.en:drone")
     ap.add_argument("--report", default=os.path.join(HERE, "results"), help="directory for the report")
@@ -132,6 +167,8 @@ def main():
     cases = [c for c in CASES if not a.only or c["name"] in a.only.split(",")]
     if a.reference:
         return run_reference(cases)
+    if a.rescore:
+        return rescore(a.rescore)
 
     if a.heard:
         path, whisper, which = a.heard.rsplit(":", 2)
