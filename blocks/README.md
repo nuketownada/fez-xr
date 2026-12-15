@@ -107,19 +107,36 @@ voice has them, at every tick one changes ("heard"), and the gate check listens 
 performance 32 of 32 in four runs. The one wrong case ("finer") had a kick that used SKIP the wrong way round, so it played
 on the wrong sixteenths: the model's mistake, and not about routes.
 
-## A model on Signi: Gemma 4 12B (14 Dec 2026)
+## Models on Signi (14 Dec 2026)
 
-To see whether the patch could be changed with nothing leaving the machine, Gemma 4 12B (Q4, from unsloth) ran the cases in
-llama-server on Signi's RTX 4000 Ada (12 GB). Josh stopped it after 17 of the 27: far too slow for voice control
-(`results/2026-12-14-gemma.md`, scores only, since the answers were lost when it was stopped).
+To see whether the patch could be changed with nothing leaving the machine, open models ran the 27 cases in llama-server on
+Signi's RTX 4000 Ada (12 GB), through its Anthropic-style endpoint (see Running it). Each request carries the instructions and
+FEZ's manual, about 44,000 tokens: the server reads them once and keeps them for the requests after.
 
-| | right first time | right after retry | wrong | median time | right first time, median |
+| | right first time | right after retry | wrong | median time | 9 in 10 under |
 |---|---|---|---|---|---|
-| Gemma 4 12B, 17 of the 27 cases | 7 | 2 | 8 | 240 s | 64 s |
+| Opus 5.5, low, fast (for comparison: `results/2026-12-07-1540.md`) | 81 of 81 | | | 1.5 s | 3.5 s |
+| Qwen3.6-35B-A3B, thinking (`results/2026-12-14-1758.md`) | 17 | 1 | 9 | 55.5 s | 193 s |
+| Qwen3.6-35B-A3B, no thinking (`results/2026-12-14-1839.md`) | 14 | 0 | 13 | 3.3 s | 10.5 s |
+| Gemma 4 12B, thinking, stopped after 17 cases (`results/2026-12-14-gemma.md`) | 7 | 2 | 8 | 240 s | |
 
-- It thinks for thousands of tokens before answering, at about 31 a second; Opus answers the same cases in 1.5 s.
-- Its mistakes are mostly in the language: the same label written twice, a jump to a label that is not there, a word
-  given one number where it takes two. FEZ's complaint went back on eight, and fixed two.
+- **Qwen3.6-35B-A3B** (unsloth's UD-Q4_K_M, 21 GB): a mixture of experts, 3B of its 35B used for each token. It does not fit
+  on the card, so 26 of its 40 layers' experts stay in the computer's memory and each token goes back and forth between the
+  two: about 39 tokens a second. The server: `-ngl 99 --n-cpu-moe 26 -fa on --jinja -c 65536 -np 1 --cache-type-k q8_0
+  --cache-type-v q8_0 -b 2048 -ub 2048 --no-mmproj --load-mode none --no-reasoning-preserve`. Leaving out its picture encoder
+  (`--no-mmproj`) left room on the card for Whisper's small.en beside it.
+- **Thinking** is most of the time: about 3,000 tokens a request. Without it (`--models qwen::quick`, which asks llama-server's
+  chat template not to think) a request takes 2 to 6 s, as quick as Haiku was, but 13 of 27 are wrong.
+- **Its mistakes are about FEZ, not music.** With thinking: a random note spread over five octaves where two were asked for,
+  a pitch that forgets its root, a cutoff added to on every note until it sticks at the top, "dry of" not taken for DRIVE.
+  Without thinking, more of the language: a word short of a number, the same label twice, a jump to a label that is not
+  there, and a route turned the wrong way round (twice).
+- **Gemma 4 12B** (unsloth's QAT UD-Q4_K_XL) thought for thousands of tokens at about 31 a second; Josh stopped it as far too
+  slow. Its answers were lost when it was stopped (eval.py now writes the report after every answer).
+- **These were scored by FEZ 0.8.0 at first**: build/fez-play was not rebuilt when FEZ became 0.10.2 (the Makefile now
+  rebuilds it). The Qwen reports were scored again with 0.10.2 (`eval.py --rescore`, noted at the top of each), and only the
+  first, stopped run changed (`results/2026-12-14-1741.md`: its pentatonic answer was right). Gemma's could not be, having no
+  answers; its mistakes (labels, the stack) are the same in either.
 
 ## One block, given the whole patch, and which model is quickest (7 Dec 2026)
 
