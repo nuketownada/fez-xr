@@ -2,6 +2,7 @@
 is the real one. `nix flake check` runs it, or `python3 blocks/test_helper.py` in `nix develop .#blocks` after `make blocks`."""
 
 import io
+import json
 import os
 import sys
 from types import SimpleNamespace as Obj
@@ -109,6 +110,9 @@ r = helper.patchwriter.play(PATCH, "block 3\n> S0 @ S1 !\n")
 seen = [step["regs"].get("S1") for step in r["steps"]]
 check(seen[1:6] == [1, 2, 3, 4, 5], "another block's counter goes up as the block runs")
 check(helper.patchwriter.play(PATCH, "block 9\n> DROP\n")["faults"][0][0] == 9, "a block no pulser runs is tried too")
+example = json.loads(helper.subprocess.run([helper.patchwriter.CHECKER, "--seconds", "1", "--example", "1"], capture_output=True,
+                                           text=True).stdout)
+check(example["ok"] and example["patch"].startswith(helper.patchwriter.PATCH_HEADER + "\nname "), "fez-play --example: FEZ's own patch")
 
 
 class Busy(Model):

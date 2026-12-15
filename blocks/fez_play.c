@@ -24,6 +24,8 @@
    A changed block that no pulser ran in that time is run 64 times at the end, only to see whether it faults.
 
    Usage:  fez-play [--seconds N] [--changes FILE] PATCH         (default 16 seconds; no changes: plays the patch as it is)
+           fez-play [--seconds N] [--changes FILE] --example N   (FEZ's own example patch N, 1 to PATCH_COUNT, numbered as
+                                                                   FEZ's tools/dump numbers them, in place of a file)
 
    The random seed is fixed, so the same changes to the same patch always give the same answer. */
 #include <stdio.h>
@@ -32,6 +34,7 @@
 #include "changes.h"
 #include "patchfile.h"
 #include "regview.h"
+#include "tables.h"
 
 #define TEXT_MAX 65536                   /* room for a whole patch file, as FEZ's desktop has (PATCH_TEXT_BUF) */
 #define TICK_MS  5                       /* FEZ's control tick */
@@ -111,21 +114,33 @@ static int reported(RegEntry *out) {
 int main(int argc, char **argv) {
   double seconds = 16;
   const char *changes_path = NULL, *path = NULL;
+  int example = 0;                                     /* --example N: FEZ's own example patch N (1..PATCH_COUNT); 0 none */
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
     else if (!strcmp(argv[i], "--changes") && i + 1 < argc) changes_path = argv[++i];
+    else if (!strcmp(argv[i], "--example") && i + 1 < argc) example = atoi(argv[++i]);
     else path = argv[i];
   }
-  if (!path) { fprintf(stderr, "usage: fez-play [--seconds N] [--changes FILE] PATCH\n"); return 2; }
-  if (!read_text(path, patch) || (changes_path && !read_text(changes_path, text))) return 2;
+  if (!path == !example) { fprintf(stderr, "usage: fez-play [--seconds N] [--changes FILE] PATCH | --example N\n"); return 2; }
+  if (example && (example < 1 || example > PATCH_COUNT)) { fprintf(stderr, "fez-play: the examples are 1 to %d\n", PATCH_COUNT); return 2; }
+  if ((path && !read_text(path, patch)) || (changes_path && !read_text(changes_path, text))) return 2;
 
-  /* 1) the patch, on a quiet synth with a fixed seed */
+  /* 1) the patch, on a quiet synth with a fixed seed: a file, or one of FEZ's examples as FEZ loads it */
   PatchInfo info;
   char err[200];
   fez_init(&synth, 12345);
-  int skipped = patchfile_read(&synth, patch, &info, err, sizeof err);
-  if (skipped) fprintf(stderr, "fez-play: the patch: %s\n", skipped < 0 ? "not a FEZ patch file" : err);
-  if (skipped < 0) return 2;                           /* (a line or two FEZ cannot read is no reason to stop) */
+  if (example) {
+    const PatchDef *def = &PATCH_TABLE[example - 1];
+    fez_load_patch(&synth, example - 1);
+    memset(&info, 0, sizeof info);
+    snprintf(info.name, sizeof info.name, "%s", def->name);
+    snprintf(info.desc, sizeof info.desc, "%s", def->desc ? def->desc : "");
+    snprintf(info.listen, sizeof info.listen, "%s", def->listen ? def->listen : "");
+  } else {
+    int skipped = patchfile_read(&synth, patch, &info, err, sizeof err);
+    if (skipped) fprintf(stderr, "fez-play: the patch: %s\n", skipped < 0 ? "not a FEZ patch file" : err);
+    if (skipped < 0) return 2;                         /* (a line or two FEZ cannot read is no reason to stop) */
+  }
 
   /* 2) the changes */
   if (!changes_read(&changes, &synth, text, err, sizeof err)) {

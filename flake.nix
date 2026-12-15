@@ -172,6 +172,7 @@
         default = fez-xr pkgs;
         fez-xr = fez-xr pkgs;
         sim = sim pkgs;
+        fez-play = fez-play pkgs;      # tries changes to a patch (blocks/fez_play.c): fez-distill uses it too
         helper = pkgs.lib.makeOverridable (helper pkgs) { };   # .override { whisperBackend = "cuda"; }, as talk
         talk = pkgs.lib.makeOverridable (talk pkgs) { };
         talk-cuda = talk pkgs signi-cuda;
