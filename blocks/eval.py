@@ -15,7 +15,8 @@ Run inside `nix develop .#blocks`, after `make blocks`:
 
 A model is written name:effort:how, the last two if they are wanted: haiku, sonnet or opus (or a whole model name); how hard
 it thinks (low, medium, high); and "quick", no thinking before the answer (Haiku and Sonnet, or a model in llama-server, such
-as qwen::quick), or "fast", the same model served faster at twice the price (Opus).
+as qwen::quick), "fast", the same model served faster at twice the price (Opus), or "reasoning", the effort given through
+OpenRouter's own setting rather than the API's (moonshotai/kimi-k3:high:reasoning: it thinks far longer that way).
 
 For the times to be fair, every model is asked each case in turn, one request at a time, so a slow spell at the API falls
 on them all; and each is asked one thing first that is not counted, so that the manual is in its cache, as it is in the
@@ -55,8 +56,11 @@ def model_settings(text, effort):
         options = {"thinking": {"type": "between_tools" if "sonnet" in model else "disabled"}}
     elif how == "quick":                       # a model in llama-server: it ignores the API's thinking setting, but passes this
         options = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}   # to the model's chat template
+    elif how == "reasoning":                   # through OpenRouter: its own setting, which Kimi K3 thinks far longer for (5,400
+        return dict(model=model, effort=None,  # tokens on a test, against 1,000 for the API's "high"); sent alone, as the API's
+                    options={"extra_body": {"reasoning": {"effort": level or effort}}})   # would win if both were
     elif how:
-        sys.exit(f"{text}: {how}? It is quick, fast or nothing")
+        sys.exit(f"{text}: {how}? It is quick, fast, reasoning or nothing")
     return dict(model=model, effort=level or effort, options=options)
 
 

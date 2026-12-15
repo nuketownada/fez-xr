@@ -236,7 +236,9 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
     for attempt in range(1, retries + 2):
         if dropped():
             break
-        asked = dict(model=model, max_tokens=16000, system=system_prompt(manual), messages=messages, output_config={"effort": effort})
+        asked = dict(model=model, max_tokens=16000, system=system_prompt(manual), messages=messages)
+        if effort:                        # (None: the effort goes some other way, in the options)
+            asked["output_config"] = {"effort": effort}
         response, seconds, failed, lost, options = ask_model(client, asked, options, busy_tries, dropped)
         waited += lost
         u = response.usage
