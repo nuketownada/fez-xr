@@ -204,7 +204,9 @@ def main():
         cases = [dict(c, request=heard[c["name"]]) for c in cases if c["name"] in heard]
 
     import anthropic
-    client = anthropic.Anthropic()
+    # Retries: a provider through OpenRouter may say "busy, try again in a few seconds" (429). The SDK waits as long as it says;
+    # with one provider pinned (--provider) there is nowhere else to go, so it may need more than the SDK's usual two tries.
+    client = anthropic.Anthropic(max_retries=8)
     manual = patchwriter.manual_text(os.environ["FEZ_MANUAL"])
     models = a.models.split(",")
     settings = {m: model_settings(m, a.effort) for m in models}

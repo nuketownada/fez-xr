@@ -107,36 +107,58 @@ voice has them, at every tick one changes ("heard"), and the gate check listens 
 performance 32 of 32 in four runs. The one wrong case ("finer") had a kick that used SKIP the wrong way round, so it played
 on the wrong sixteenths: the model's mistake, and not about routes.
 
-## Models on Signi (14 Dec 2026)
+## Other models: open ones, on Signi and through OpenRouter (14 Dec 2026)
 
-To see whether the patch could be changed with nothing leaving the machine, open models ran the 27 cases in llama-server on
-Signi's RTX 4000 Ada (12 GB), through its Anthropic-style endpoint (see Running it). Each request carries the instructions and
-FEZ's manual, about 44,000 tokens: the server reads them once and keeps them for the requests after.
+Two questions: could the patch be changed with nothing leaving the machine, and which open model could teach a small one
+(fine-tuning it on the big one's answers, so that it needs no manual in its prompt; open, since Anthropic's terms do not allow
+training other models on Claude's). Every request carries the instructions and FEZ's manual, about 44,000 tokens. The
+reports are `results/2026-12-14-NNNN.md`, named below by their last part.
 
-| | right first time | right after retry | wrong | median time | 9 in 10 under |
-|---|---|---|---|---|---|
-| Opus 5.5, low, fast (for comparison: `results/2026-12-07-1540.md`) | 81 of 81 | | | 1.5 s | 3.5 s |
-| Qwen3.6-35B-A3B, thinking (`results/2026-12-14-1758.md`) | 17 | 1 | 9 | 55.5 s | 193 s |
-| Qwen3.6-35B-A3B, no thinking (`results/2026-12-14-1839.md`) | 14 | 0 | 13 | 3.3 s | 10.5 s |
-| Gemma 4 12B, thinking, stopped after 17 cases (`results/2026-12-14-gemma.md`) | 7 | 2 | 8 | 240 s | |
+| | right first time | right after retry | wrong | median time | 9 in 10 under | cost |
+|---|---|---|---|---|---|---|
+| **For comparison** | | | | | | |
+| Opus 5.5, low, fast (`results/2026-12-07-1540.md`) | 81 of 81 | | | 1.5 s | 3.5 s | about 3.5 cents a request |
+| **Through OpenRouter, 3 trials each (81)** | | | | | | |
+| Kimi K3 (`-1901`, `-1908`) | 72 | 3 | 6 | 2.3 s | 6.1 s | $1.28 |
+| DeepSeek V4.1 Flash 1017, BaseTen's fast tier only (`-1959`) | 70 | 1 | 10 | 4.2 s | 15.4 s | $0.30 |
+| GLM-5.4 (`-1947`) | 65 | 0 | 16 | 1.8 s | 6.9 s | $1.49 |
+| DeepSeek V4 Pro (`-1915`) | 64 | 3 | 14 | 10.9 s | 44.8 s | $1.75 |
+| **Through OpenRouter, 1 trial (27)** | | | | | | |
+| Qwen4-35B-A3B (`-1953`) | 19 | 0 | 8 | 2.4 s | 20.9 s | $0.06 |
+| **On Signi's RTX 4000 Ada (12 GB), in llama-server, 1 trial (27)** | | | | | | |
+| Qwen3.6-35B-A3B, thinking (`-1758`) | 17 | 1 | 9 | 55.5 s | 193 s | |
+| Qwen3.6-35B-A3B, no thinking (`-1839`) | 14 | 0 | 13 | 3.3 s | 10.5 s | |
+| Qwen3.5-9B, thinking (`-1907`) | 12 | 0 | 15 | 73.1 s | 273 s | |
+| Qwen3.5-9B, no thinking (`-1854`) | 8 | 0 | 19 | 3.7 s | 9.4 s | |
+| Gemma 4 12B, thinking, stopped after 17 (`-gemma`) | 7 | 2 | 8 | 240 s | | |
 
-- **Qwen3.6-35B-A3B** (unsloth's UD-Q4_K_M, 21 GB): a mixture of experts, 3B of its 35B used for each token. It does not fit
-  on the card, so 26 of its 40 layers' experts stay in the computer's memory and each token goes back and forth between the
-  two: about 39 tokens a second. The server: `-ngl 99 --n-cpu-moe 26 -fa on --jinja -c 65536 -np 1 --cache-type-k q8_0
-  --cache-type-v q8_0 -b 2048 -ub 2048 --no-mmproj --load-mode none --no-reasoning-preserve`. Leaving out its picture encoder
-  (`--no-mmproj`) left room on the card for Whisper's small.en beside it.
-- **Thinking** is most of the time: about 3,000 tokens a request. Without it (`--models qwen::quick`, which asks llama-server's
-  chat template not to think) a request takes 2 to 6 s, as quick as Haiku was, but 13 of 27 are wrong.
-- **Its mistakes are about FEZ, not music.** With thinking: a random note spread over five octaves where two were asked for,
-  a pitch that forgets its root, a cutoff added to on every note until it sticks at the top, "dry of" not taken for DRIVE.
-  Without thinking, more of the language: a word short of a number, the same label twice, a jump to a label that is not
-  there, and a route turned the wrong way round (twice).
-- **Gemma 4 12B** (unsloth's QAT UD-Q4_K_XL) thought for thousands of tokens at about 31 a second; Josh stopped it as far too
-  slow. Its answers were lost when it was stopped (eval.py now writes the report after every answer).
-- **These were scored by FEZ 0.8.0 at first**: build/fez-play was not rebuilt when FEZ became 0.10.2 (the Makefile now
-  rebuilds it). The Qwen reports were scored again with 0.10.2 (`eval.py --rescore`, noted at the top of each), and only the
-  first, stopped run changed (`results/2026-12-14-1741.md`: its pentatonic answer was right). Gemma's could not be, having no
-  answers; its mistakes (labels, the stack) are the same in either.
+**Teachers.** Kimi K3 comes closest to Opus. Most of the open models' mistakes are code that FEZ takes and that does the
+wrong thing (a climb starting a semitone high, a kick whose pitch rises because the envelope's route is turned the wrong way,
+notes past the range asked for), which fez-play cannot catch: a dataset made from Kimi's answers would carry about one in
+twenty such, unless each request is answered twice and kept only when both agree, or the teacher checks what FEZ played. All
+of these models are open and their licences allow training on their answers: DeepSeek and GLM MIT, Qwen Apache 2.0, Kimi K3
+its own, which asks more only of services with over $20 million a year in revenue or 100 million users.
+
+**OpenRouter sends each request to one of many providers** (Kimi K3 had 29, most serving it at 4 bits, at prices 30 times
+apart), each with its own cache. A request that lands on a provider without the manual in its cache pays for all of it again:
+GLM-5.4's 9 such requests of 84 took 6.8 s and cost 5.8 cents, where the 75 cached ones took 1.4 s and 1.2 cents. Each report
+now says who served every request and what the cache did, and `--provider` keeps to one (DeepSeek Flash on `baseten/fast`:
+all 83 cached, at a third of a cent each). BaseTen's fast tier writes about 600 tokens a second, its usual one 190; pinned to
+one provider, a request it is too busy for waits and tries again (the first try at this run stopped on one).
+
+**On Signi.** Qwen3.6-35B-A3B (unsloth's UD-Q4_K_M, 21 GB) does not fit on the card: 26 of its 40 layers' experts stay in
+the computer's memory, and each token goes between the two, about 39 tokens a second. Qwen3.5-9B (Q6_K) fits whole, with room
+for Whisper's small.en, but writes at about 42 and is wrong more often. Thinking is most of the time; without it
+(`--models NAME::quick`, which asks llama-server's chat template not to think) a request takes seconds, and half or more are
+wrong. Their mistakes too are about FEZ, not music: a register added to on every note until it sticks, a root forgotten,
+labels, a word left short of a number. The server for the 35B: `-ngl 99 --n-cpu-moe 26 -fa on --jinja -c 65536 -np 1
+--cache-type-k q8_0 --cache-type-v q8_0 -b 2048 -ub 2048 --no-mmproj --load-mode none --no-reasoning-preserve`; for the 9B the
+same without `--n-cpu-moe`, `-b`, `-ub` and `--load-mode`.
+
+**Scored by the wrong FEZ at first.** build/fez-play was not rebuilt when FEZ became 0.10.2 (the Makefile now rebuilds it), so
+the first local runs were scored by 0.8.0. The Qwen3.6 reports were scored again (`eval.py --rescore`, noted at the top of
+each), and only the first, stopped run changed (`-1741`, now 5 of 5). Gemma's could not be (its answers were lost when it was
+stopped); its mistakes, labels and the stack, are the same in either.
 
 ## One block, given the whole patch, and which model is quickest (7 Dec 2026)
 
