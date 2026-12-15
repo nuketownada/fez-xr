@@ -196,10 +196,12 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
     messages = [{"role": "user", "content": context + f"\nThe player said: \"{request}\""}]
     usage = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "cost": 0.0}   # cost: dollars, if the service says (OpenRouter does)
     began = time.monotonic()
+    calls = []                            # each request to the model: who served it (OpenRouter says), its tokens, cost and time
     summary, changes, result = "", None, None
     for attempt in range(1, retries + 2):
         if dropped():
             break
+        sent = time.monotonic()
         asked = dict(model=model, max_tokens=16000, system=system_prompt(manual), messages=messages, output_config={"effort": effort})
         try:
             response = client.messages.create(**asked, **options)
@@ -214,6 +216,8 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
         usage["cache_read"] += u.cache_read_input_tokens or 0
         usage["output"] += u.output_tokens
         usage["cost"] += getattr(u, "cost", None) or 0.0
+        calls.append({"provider": getattr(response, "provider", None), "input": u.input_tokens + (u.cache_read_input_tokens or 0),
+                      "cached": u.cache_read_input_tokens or 0, "cost": getattr(u, "cost", None), "seconds": time.monotonic() - sent})
         if response.stop_reason == "refusal":
             summary, changes, result = "(the model declined)", None, None
             break
@@ -230,7 +234,7 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
         #    API expects a conversation to be.)
         messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": complaint + " None of the changes are in the patch. Answer again, with all of them."})
-    return {"summary": summary, "changes": changes, "played": result, "attempts": attempt, "usage": usage,
+    return {"summary": summary, "changes": changes, "played": result, "attempts": attempt, "usage": usage, "calls": calls,
             "seconds": time.monotonic() - began}
 
 

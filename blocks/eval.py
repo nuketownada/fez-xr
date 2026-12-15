@@ -97,6 +97,30 @@ def judge_performance(n, patch, changes):
     return "; ".join(f"({k}) {why}" for k, why in hear_all(playing, n + 1)) or None, playing.patch
 
 
+def served_summary(rows, models):
+    """Through OpenRouter, which sends each request to one of several providers: who served the requests, and what the cache
+    did. A request counts as cached when most of what it sent (the manual, mostly) was read from the provider's cache.
+    Lines for under the table; none when no provider was named (not OpenRouter)."""
+    out = []
+    for model in models:
+        calls = [c for row in rows if row[0] == model for c in row[3]["calls"] if c["provider"]]
+        if not calls:
+            continue
+        providers = {}
+        for c in calls:
+            providers[c["provider"]] = providers.get(c["provider"], 0) + 1
+        parts = []
+        for name, group in (("cached", [c for c in calls if c["cached"] > c["input"] / 2]),
+                            ("not cached", [c for c in calls if c["cached"] <= c["input"] / 2])):
+            if group:
+                costs = [c["cost"] for c in group if c["cost"]]
+                parts.append(f"{len(group)} {name}, median {statistics.median(c['seconds'] for c in group):.1f} s"
+                             + (f", mean ${statistics.mean(costs):.4f}" if costs else ""))
+        out += ["", f"{model}: {len(calls)} requests, served by " + ", ".join(f"{p} ({n})" for p, n in sorted(providers.items(), key=lambda x: -x[1]))
+                + ". " + "; ".join(parts) + "."]
+    return out
+
+
 def rescore(path):
     """The cases' answers in a report, scored again by the checks and FEZ as they are now (no model is asked): for after a
     check is mended, or the checker was wrong. A note goes at the top of the report; the marks below it stay the first
@@ -163,6 +187,7 @@ def main():
     ap.add_argument("--performance", action="store_true", help="the script, request after request, instead of the cases")
     ap.add_argument("--reference", action="store_true", help="check the checks against our own changes; no model")
     ap.add_argument("--rescore", metavar="REPORT", help="score the answers in a report again, by today's checks; no model")
+    ap.add_argument("--provider", help="through OpenRouter: only this provider serves the model (as its endpoints list names it)")
     ap.add_argument("--heard", metavar="FILE:MODEL:SET", help="instead of the typed requests, what Whisper heard: a file from "
                     "transcribe.py --out, the Whisper model and the set, such as heard.json:small.en:drone")
     ap.add_argument("--report", default=os.path.join(HERE, "results"), help="directory for the report")
@@ -183,6 +208,10 @@ def main():
     manual = patchwriter.manual_text(os.environ["FEZ_MANUAL"])
     models = a.models.split(",")
     settings = {m: model_settings(m, a.effort) for m in models}
+    if a.provider:                             # OpenRouter: only this provider, so its cache stays warm and the model is one build
+        for s in settings.values():
+            s["options"] = dict(s["options"], extra_body=dict(s["options"].get("extra_body", {}),
+                                                              provider={"order": [a.provider], "allow_fallbacks": False}))
 
     def ask(model, request, patch, chosen=0):
         return patchwriter.write_changes(client, request, patch, chosen, retries=a.retries, manual=manual, **settings[model])
@@ -208,8 +237,11 @@ def main():
         rows.append((model, name, score, r))
         spent[model] += cost(settings[model], r["usage"])
         print(f"{model:18} {name:16} {score:6} {r['seconds']:5.1f} s  {why or ''}", flush=True)
+        served = [f"- {c['provider']}: {c['input']} tokens in, {c['cached']} of them from its cache, {c['seconds']:.1f} s"
+                  + (f", ${c['cost']:.4f}" if c["cost"] else "") for c in r["calls"] if c["provider"]]
         lines.extend([f"### {name} - {model} - {score}, {r['seconds']:.1f} s", "", f"> {request}", "", r["summary"], "",
-                      "```", (r["changes"] or "(none)").rstrip(), "```", ""] + ([f"Wrong: {why}", ""] if why else []))
+                      "```", (r["changes"] or "(none)").rstrip(), "```", ""] + ([f"Wrong: {why}", ""] if why else [])
+                     + (served + [""] if served else []))
         write_report(["(Not finished: the table comes at the end.)"])
 
     for t in range(a.trials):
@@ -238,6 +270,7 @@ def main():
         tokens = sum(row[3]["usage"]["output"] for row in mine) / len(mine)
         summary.append(f"| {model} | {n['first']} | {n['retry']} | {n['wrong']} | {statistics.median(seconds):.1f} | {nine:.1f} | "
                        f"{statistics.mean(seconds):.1f} | {tokens:.0f} | ${spent[model]:.3f} |")
+    summary += served_summary(rows, models)
     print("\n" + "\n".join(summary))
 
     write_report(summary)
