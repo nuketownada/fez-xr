@@ -182,7 +182,7 @@ def answer(client, manual, number, chosen, patch, pending, sound, history=""):
 
 def main():
     manual = patchwriter.manual_text(os.environ["FEZ_MANUAL"])
-    client = anthropic.Anthropic(timeout=45, max_retries=1)
+    client = anthropic.Anthropic(timeout=45, max_retries=0)      # (patchwriter.ask_model tries again itself: once, as before)
     try:
         start_whisper()
     except Exception as e:

@@ -122,6 +122,44 @@ class Busy(Model):
 
 check(messages("an octave lower", Busy(GOOD))[-1][0] == "changes", "the fast mode is at its limit: the usual speed")
 
+
+# A service that is busy (429) is asked again after the wait it asks for, and the time kept is only the request that answered.
+import httpx2  # noqa: E402  (the HTTP library the SDK is built on)
+
+
+def busy_reply(wait):
+    response = httpx2.Response(429, headers={"retry-after": wait}, request=httpx2.Request("POST", "https://example.invalid"))
+    return helper.anthropic.RateLimitError("busy", response=response, body=None)
+
+
+class BusyFirst(Model):
+    """A pretend client that is busy the first `n` times."""
+    def __init__(self, n, *answers):
+        super().__init__(*answers)
+        self.busy = n
+
+    def create(self, **request):
+        if self.busy:
+            self.busy -= 1
+            raise busy_reply("0.2")
+        return super().create(**request)
+
+
+asked = dict(model="m", max_tokens=1, system="", messages=[])
+reply, seconds, failed, lost, _ = helper.patchwriter.ask_model(BusyFirst(2, GOOD), asked, {}, 3, lambda: False)
+check(failed == 2 and lost >= 0.4 and seconds < 0.1, "busy twice: asked again after the waits, which the time leaves out")
+for tries, dropped, what in ((1, lambda: False, "busy more often than it may be asked: the error"),
+                             (5, lambda: True, "dropped while it waits: not asked again")):
+    try:
+        helper.patchwriter.ask_model(BusyFirst(2, GOOD), asked, {}, tries, dropped)
+        check(False, what)
+    except helper.anthropic.RateLimitError:
+        pass
+r = helper.patchwriter.write_changes(BusyFirst(1, GOOD), "an octave lower", PATCH, 3, manual="the manual", busy_tries=2,
+                                     model="another", options={})     # (the default model's fast mode would fall back instead)
+check(r["changes"] and r["calls"][0]["failed"] == 1 and r["waited"] >= 0.2 and r["seconds"] < r["waited"],
+      "write_changes: the answer, how many tries failed, and its time without the wait")
+
 check(messages("...", Model())[-1][0] == "error", "no words: an error, and the model is not asked")
 check(messages("x", Model())[-1][0] == "error", "anything that breaks: an error, so nobody waits for ever")
 

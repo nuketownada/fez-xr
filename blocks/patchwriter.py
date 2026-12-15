@@ -27,6 +27,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -173,15 +174,49 @@ def parse_answer(text):
     return text[:m.start()].strip(), changes + "\n" if changes else ""
 
 
+def ask_model(client, asked, options, tries, dropped):
+    """One request to the model. A service that is busy (429), failing (5xx) or out of reach is asked again, up to `tries`
+    more times, after the wait it asks for (else 1, 2, 4 ... seconds), unless the player has dropped the request meanwhile.
+    (The clients are made with the SDK's own retries off, so that this is the only place that tries again, and so that the
+    time of the request that answered can be told from the waits before it.)
+    Returns the answer; the seconds the request that answered took, not the waits or failed tries before it; how many tries
+    failed; the seconds lost to them; and the options as they ended up (Opus's fast mode has a limit of its own: at it, the
+    usual speed is asked for at once, since it is better than no answer)."""
+    failed, lost = 0, 0.0
+    while True:
+        sent = time.monotonic()
+        try:
+            return client.messages.create(**asked, **options), time.monotonic() - sent, failed, lost, options
+        except anthropic.RateLimitError:
+            if "speed" in options:
+                options = {k: v for k, v in options.items() if k != "speed"}
+                lost += time.monotonic() - sent
+                continue
+            error = sys.exc_info()[1]
+        except (anthropic.InternalServerError, anthropic.APIConnectionError) as e:
+            error = e
+        failed += 1
+        if failed > tries or dropped():
+            raise error
+        response = getattr(error, "response", None)
+        asks = response.headers.get("retry-after") if response is not None else None
+        wait = float(asks) if asks and asks.replace(".", "", 1).isdigit() else 2.0 ** (failed - 1)
+        time.sleep(min(wait, 30.0))
+        lost += time.monotonic() - sent
+
+
 def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MODEL, retries=1, manual=None,
-                  effort=DEFAULT_EFFORT, clean=lambda text: text, options=None, history="", dropped=lambda: False):
+                  effort=DEFAULT_EFFORT, clean=lambda text: text, options=None, history="", dropped=lambda: False,
+                  busy_tries=1):
     """One request, as described at the top, about a patch (the text of a patch file). `chosen` is the block the player has in
     front of them. `pending` are changes they have on show and have not said yes to: they are saying what to change in those.
     `history` is what became of the last requests, in words (src/talk.c writes it). `dropped()` is true once the player has
     given this request up: then the model is not asked (again). `clean` is done to the changes before FEZ tries them. `options` are more settings for the API's request, such as
-    {"speed": "fast"} (None: DEFAULT_OPTIONS, if it is the default model).
+    {"speed": "fast"} (None: DEFAULT_OPTIONS, if it is the default model). `busy_tries`: how many more times a service that is
+    busy or failing is asked (ask_model); `retries` is about FEZ's complaints, not that.
     Returns a dict: the summary and changes of the last attempt (changes None if there were none to be found in the answer, ""
-    if it changes nothing), what FEZ made of them, how many attempts it took, the tokens used and how long it took."""
+    if it changes nothing), what FEZ made of them, how many attempts it took, the tokens used, and how long it took: without
+    the waits for a busy service (each call says how many tries failed, and those waits are in "waited")."""
     manual = manual or manual_text(os.environ["FEZ_MANUAL"])
     if options is None:
         options = DEFAULT_OPTIONS if model == DEFAULT_MODEL else {}
@@ -195,21 +230,15 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
                     "What the player says now is about those. Answer with all the changes to the patch above, these included as far as they still hold.\n")
     messages = [{"role": "user", "content": context + f"\nThe player said: \"{request}\""}]
     usage = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "cost": 0.0}   # cost: dollars, if the service says (OpenRouter does)
-    began = time.monotonic()
+    began, waited = time.monotonic(), 0.0
     calls = []                            # each request to the model: who served it (OpenRouter says), its tokens, cost and time
     summary, changes, result = "", None, None
     for attempt in range(1, retries + 2):
         if dropped():
             break
-        sent = time.monotonic()
         asked = dict(model=model, max_tokens=16000, system=system_prompt(manual), messages=messages, output_config={"effort": effort})
-        try:
-            response = client.messages.create(**asked, **options)
-        except anthropic.RateLimitError:
-            if "speed" not in options:
-                raise
-            options = {}                  # the fast mode has a limit of its own: the usual speed is better than no answer
-            response = client.messages.create(**asked)
+        response, seconds, failed, lost, options = ask_model(client, asked, options, busy_tries, dropped)
+        waited += lost
         u = response.usage
         usage["input"] += u.input_tokens
         usage["cache_write"] += u.cache_creation_input_tokens or 0
@@ -217,7 +246,8 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
         usage["output"] += u.output_tokens
         usage["cost"] += getattr(u, "cost", None) or 0.0
         calls.append({"provider": getattr(response, "provider", None), "input": u.input_tokens + (u.cache_read_input_tokens or 0),
-                      "cached": u.cache_read_input_tokens or 0, "cost": getattr(u, "cost", None), "seconds": time.monotonic() - sent})
+                      "cached": u.cache_read_input_tokens or 0, "cost": getattr(u, "cost", None), "seconds": seconds,
+                      "failed": failed})
         if response.stop_reason == "refusal":
             summary, changes, result = "(the model declined)", None, None
             break
@@ -235,7 +265,7 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
         messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": complaint + " None of the changes are in the patch. Answer again, with all of them."})
     return {"summary": summary, "changes": changes, "played": result, "attempts": attempt, "usage": usage, "calls": calls,
-            "seconds": time.monotonic() - began}
+            "seconds": time.monotonic() - began - waited, "waited": waited}
 
 
 def main():
@@ -246,7 +276,7 @@ def main():
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--retries", type=int, default=1, help="tries after the first when FEZ refuses the changes")
     a = ap.parse_args()
-    r = write_changes(anthropic.Anthropic(), a.request, open(a.patch).read() if a.patch else BLANK, a.chosen, model=a.model, retries=a.retries)
+    r = write_changes(anthropic.Anthropic(max_retries=0), a.request, open(a.patch).read() if a.patch else BLANK, a.chosen, model=a.model, retries=a.retries)
     print(r["summary"])
     print()
     print(r["changes"] or "(no changes)")

@@ -144,7 +144,11 @@ apart), each with its own cache. A request that lands on a provider without the 
 GLM-5.4's 9 such requests of 84 took 6.8 s and cost 5.8 cents, where the 75 cached ones took 1.4 s and 1.2 cents. Each report
 now says who served every request and what the cache did, and `--provider` keeps to one (DeepSeek Flash on `baseten/fast`:
 all 83 cached, at a third of a cent each). BaseTen's fast tier writes about 600 tokens a second, its usual one 190; pinned to
-one provider, a request it is too busy for waits and tries again (the first try at this run stopped on one).
+one provider, a request it is too busy for waits and tries again (the first try at this run stopped on one). That run's times
+include BaseTen's waits: 31 of its 83 requests took more than 3 s longer than their length explains, about 256 s in all
+(worked out from what each cost, at BaseTen's prices and 600 tokens a second), and without them its median would be about
+1.0 s. Since then the times leave out the waits for a busy service, and each report says how many tries failed and how long
+was spent waiting (patchwriter.ask_model).
 
 **On Signi.** Qwen3.6-35B-A3B (unsloth's UD-Q4_K_M, 21 GB) does not fit on the card: 26 of its 40 layers' experts stay in
 the computer's memory, and each token goes between the two, about 39 tokens a second. Qwen3.5-9B (Q6_K) fits whole, with room

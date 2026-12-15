@@ -116,8 +116,11 @@ def served_summary(rows, models):
                 costs = [c["cost"] for c in group if c["cost"]]
                 parts.append(f"{len(group)} {name}, median {statistics.median(c['seconds'] for c in group):.1f} s"
                              + (f", mean ${statistics.mean(costs):.4f}" if costs else ""))
+        busy = [c for c in calls if c["failed"]]
+        waits = sum(row[3]["waited"] for row in rows if row[0] == model)
         out += ["", f"{model}: {len(calls)} requests, served by " + ", ".join(f"{p} ({n})" for p, n in sorted(providers.items(), key=lambda x: -x[1]))
-                + ". " + "; ".join(parts) + "."]
+                + ". " + "; ".join(parts) + "."
+                + (f" {len(busy)} answered only after the service was busy or failed, {waits:.0f} s of waiting in all, which the times leave out." if busy else "")]
     return out
 
 
@@ -204,9 +207,9 @@ def main():
         cases = [dict(c, request=heard[c["name"]]) for c in cases if c["name"] in heard]
 
     import anthropic
-    # Retries: a provider through OpenRouter may say "busy, try again in a few seconds" (429). The SDK waits as long as it says;
-    # with one provider pinned (--provider) there is nowhere else to go, so it may need more than the SDK's usual two tries.
-    client = anthropic.Anthropic(max_retries=8)
+    # The SDK's own retries are off: patchwriter.ask_model tries again itself, and keeps the waits out of the times. A provider
+    # through OpenRouter may be busy for a while (429); pinned to one (--provider) there is nowhere else to go, hence 8 tries.
+    client = anthropic.Anthropic(max_retries=0)
     manual = patchwriter.manual_text(os.environ["FEZ_MANUAL"])
     models = a.models.split(",")
     settings = {m: model_settings(m, a.effort) for m in models}
@@ -216,7 +219,7 @@ def main():
                                                               provider={"order": [a.provider], "allow_fallbacks": False}))
 
     def ask(model, request, patch, chosen=0):
-        return patchwriter.write_changes(client, request, patch, chosen, retries=a.retries, manual=manual, **settings[model])
+        return patchwriter.write_changes(client, request, patch, chosen, retries=a.retries, manual=manual, busy_tries=8, **settings[model])
 
     # the one that is not counted (but is paid for)
     spent = {m: cost(settings[m], ask(m, cases[0]["request"], patch_file(cases[0]["patch"]))["usage"]) for m in models}
@@ -240,7 +243,9 @@ def main():
         spent[model] += cost(settings[model], r["usage"])
         print(f"{model:18} {name:16} {score:6} {r['seconds']:5.1f} s  {why or ''}", flush=True)
         served = [f"- {c['provider']}: {c['input']} tokens in, {c['cached']} of them from its cache, {c['seconds']:.1f} s"
-                  + (f", ${c['cost']:.4f}" if c["cost"] else "") for c in r["calls"] if c["provider"]]
+                  + (f", ${c['cost']:.4f}" if c["cost"] else "")
+                  + (f" (after {c['failed']} busy or failed {'try' if c['failed'] == 1 else 'tries'}, {r['waited']:.1f} s of waiting)" if c["failed"] else "")
+                  for c in r["calls"] if c["provider"]]
         lines.extend([f"### {name} - {model} - {score}, {r['seconds']:.1f} s", "", f"> {request}", "", r["summary"], "",
                       "```", (r["changes"] or "(none)").rstrip(), "```", ""] + ([f"Wrong: {why}", ""] if why else [])
                      + (served + [""] if served else []))
