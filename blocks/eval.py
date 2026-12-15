@@ -174,6 +174,12 @@ def run_reference(cases):
             say(case["name"], judge(case, changes))
         if not judge(case, ""):
             say(case["name"], "passes with nothing changed")
+        # A model's changes may leave anything playing, or nothing: every check must say what is wrong with silence, or pass
+        # it (silence can be right, for "mute it"), but never fail itself, which would stop a run (check_finer did, 14 Dec 2026).
+        try:
+            judge(case, "".join(f"pulser {i} on 0 rate 120\n" for i in range(4)))
+        except Exception as e:
+            say(case["name"], f"its check fails on a patch that plays nothing: {type(e).__name__}: {e}")
     patch = patch_file(BLANK)
     for n, line in enumerate(PERFORMANCE):
         if n and not judge_performance(n, patch, "")[0]:

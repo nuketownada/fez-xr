@@ -280,7 +280,7 @@ def check_crowded(p, before):
     cells = [bin(row & 0xFFFF).count("1") for row in p.series("CAROW")]
     left = [i for i, (a, b) in enumerate(zip(cells, cells[1:])) if a > 10 and b > 4]      # (one cell, after a step, is three)
     return first_problem(left and f"still crowded, {cells[left[0] + 1]} cells, the step after there were {cells[left[0]]}",
-                         max(cells[1:]) <= 4 and "never gets to grow: it is cleared all the time")
+                         max(cells[1:], default=0) <= 4 and "never gets to grow: it is cleared all the time")
 
 
 def check_lorenz_minor(p, before):
@@ -396,7 +396,7 @@ def check_finer(p, before):
     return first_problem(
         not kicks and "the kick is no longer on every beat",
         len(p.notes) != len(before.notes) and f"{len(p.notes)} notes on the main voice, where there were {len(before.notes)}",
-        not tresillo(p, kicks[0]) and "the lead's level does not go three, three, two")
+        kicks and not tresillo(p, kicks[0]) and "the lead's level does not go three, three, two")   # (all three are worked out first)
 
 
 # ---------------------------------------------------------------- hearing a performance

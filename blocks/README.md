@@ -119,7 +119,10 @@ reports are `results/2026-12-14-NNNN.md`, named below by their last part.
 | **For comparison** | | | | | | |
 | Opus 5.5, low, fast (`results/2026-12-07-1540.md`) | 81 of 81 | | | 1.5 s | 3.5 s | about 3.5 cents a request |
 | **Through OpenRouter, 3 trials each (81)** | | | | | | |
-| Kimi K3 (`-1901`, `-1908`) | 72 | 3 | 6 | 2.3 s | 6.1 s | $1.28 |
+| Kimi K3, high effort, Moonshot AI only (`-2123`) | 79 | 0 | 2 | 8.5 s | 30.0 s | $1.82 |
+| Kimi K3, OpenRouter's own reasoning at high, Moonshot AI only (`-2217`, 80: the 81st crashed a check) | 76 | 1 | 3 | 15.8 s | 120 s | about $3 |
+| Kimi K3, low effort, Moonshot AI only (`-2204`) | 74 | 1 | 6 | 6.0 s | 19.5 s | $1.51 |
+| Kimi K3, low effort, any provider (`-1901`, `-1908`) | 72 | 3 | 6 | 2.3 s | 6.1 s | $1.28 |
 | DeepSeek V4.1 Flash 1017, BaseTen's fast tier only (`-1959`) | 70 | 1 | 10 | 4.2 s | 15.4 s | $0.30 |
 | GLM-5.4 (`-1947`) | 65 | 0 | 16 | 1.8 s | 6.9 s | $1.49 |
 | DeepSeek V4 Pro (`-1915`) | 64 | 3 | 14 | 10.9 s | 44.8 s | $1.75 |
@@ -130,9 +133,18 @@ reports are `results/2026-12-14-NNNN.md`, named below by their last part.
 | Qwen3.6-35B-A3B, no thinking (`-1839`) | 14 | 0 | 13 | 3.3 s | 10.5 s | |
 | Qwen3.5-9B, thinking (`-1907`) | 12 | 0 | 15 | 73.1 s | 273 s | |
 | Qwen3.5-9B, no thinking (`-1854`) | 8 | 0 | 19 | 3.7 s | 9.4 s | |
+| Qwen3.5-4B, no thinking (`-2050`) | 5 | 0 | 22 | 1.8 s | 333 s | |
+| Qwen3.5-4B, thinking, stopped after 6 (`-2116`) | 2 | 1 | 3 | | | |
 | Gemma 4 12B, thinking, stopped after 17 (`-gemma`) | 7 | 2 | 8 | 240 s | | |
 
-**Teachers.** Kimi K3 comes closest to Opus. Most of the open models' mistakes are code that FEZ takes and that does the
+**Teachers.** Kimi K3 comes closest to Opus, and how hard it thinks matters more than who serves it. Through OpenRouter its
+effort can be asked two ways, which it takes very differently: the API's `output_config` effort (`kimi-k3:high`) or
+OpenRouter's own `reasoning` setting (`kimi-k3:high:reasoning`, sent alone, since with both the API's wins). On a test question
+it thought for 36 tokens at the API's low, about 1,000 at its high and 5,400 at OpenRouter's high. On the cases, low effort was
+75 of 81 both on Moonshot AI's own servers and on whatever OpenRouter chose (mostly 4-bit builds), so the build cost nothing;
+high effort made it 79, for a fifth more money (about 515 tokens an answer against 230); OpenRouter's deeper setting was no
+better, at twice the time (kick it got wrong twice, after two minutes or more of thinking each). Moonshot's own servers were
+slower than the 4-bit ones at the same effort (6.0 s against 2.3 s). Most of the open models' mistakes are code that FEZ takes and that does the
 wrong thing (a climb starting a semitone high, a kick whose pitch rises because the envelope's route is turned the wrong way,
 notes past the range asked for), which fez-play cannot catch: a dataset made from Kimi's answers would carry about one in
 twenty such, unless each request is answered twice and kept only when both agree, or the teacher checks what FEZ played. All
@@ -150,7 +162,9 @@ include BaseTen's waits: 31 of its 83 requests took more than 3 s longer than th
 1.0 s. Since then the times leave out the waits for a busy service, and each report says how many tries failed and how long
 was spent waiting (patchwriter.ask_model).
 
-**On Signi.** Qwen3.6-35B-A3B (unsloth's UD-Q4_K_M, 21 GB) does not fit on the card: 26 of its 40 layers' experts stay in
+**On Signi.** Qwen3.5-4B (Q6_K, 5 GB with 64k of context) writes about 70 tokens a second, the quickest here, but without
+fine-tuning gets 5 of 27, some answers running on for thousands of tokens; with thinking it took minutes a request and was
+stopped. Qwen3.6-35B-A3B (unsloth's UD-Q4_K_M, 21 GB) does not fit on the card: 26 of its 40 layers' experts stay in
 the computer's memory, and each token goes between the two, about 39 tokens a second. Qwen3.5-9B (Q6_K) fits whole, with room
 for Whisper's small.en, but writes at about 42 and is wrong more often. Thinking is most of the time; without it
 (`--models NAME::quick`, which asks llama-server's chat template not to think) a request takes seconds, and half or more are
