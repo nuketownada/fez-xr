@@ -121,10 +121,12 @@ def served_summary(rows, models):
                 parts.append(f"{len(group)} {name}, median {statistics.median(c['seconds'] for c in group):.1f} s"
                              + (f", mean ${statistics.mean(costs):.4f}" if costs else ""))
         busy = [c for c in calls if c["failed"]]
+        own = sum(1 for c in calls if c.get("own_key"))
         waits = sum(row[3]["waited"] for row in rows if row[0] == model)
         out += ["", f"{model}: {len(calls)} requests, served by " + ", ".join(f"{p} ({n})" for p, n in sorted(providers.items(), key=lambda x: -x[1]))
                 + ". " + "; ".join(parts) + "."
-                + (f" {len(busy)} answered only after the service was busy or failed, {waits:.0f} s of waiting in all, which the times leave out." if busy else "")]
+                + (f" {len(busy)} answered only after the service was busy or failed, {waits:.0f} s of waiting in all, which the times leave out." if busy else "")
+                + (f" {own} of {len(calls)} went through your own key at the provider (BYOK); the rest were paid from OpenRouter's credits." if own else "")]
     return out
 
 
@@ -253,7 +255,7 @@ def main():
         spent[model] += cost(settings[model], r["usage"])
         print(f"{model:18} {name:16} {score:6} {r['seconds']:5.1f} s  {why or ''}", flush=True)
         served = [f"- {c['provider']}: {c['input']} tokens in, {c['cached']} of them from its cache, {c['seconds']:.1f} s"
-                  + (f", ${c['cost']:.4f}" if c["cost"] else "")
+                  + (f", ${c['cost']:.4f}" if c["cost"] else "") + (", your key" if c.get("own_key") else "")
                   + (f" (after {c['failed']} busy or failed {'try' if c['failed'] == 1 else 'tries'}, {r['waited']:.1f} s of waiting)" if c["failed"] else "")
                   for c in r["calls"] if c["provider"]]
         lines.extend([f"### {name} - {model} - {score}, {r['seconds']:.1f} s", "", f"> {request}", "", r["summary"], "",

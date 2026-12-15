@@ -259,6 +259,7 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
         usage["cost"] += reported_cost(u) or 0.0
         calls.append({"provider": getattr(response, "provider", None), "input": u.input_tokens + (u.cache_read_input_tokens or 0),
                       "cached": u.cache_read_input_tokens or 0, "cost": reported_cost(u), "seconds": seconds,
+                      "own_key": getattr(u, "is_byok", None),   # OpenRouter: true if your own key at the provider served it (BYOK)
                       "failed": failed})
         if response.stop_reason == "refusal":
             summary, changes, result = "(the model declined)", None, None
