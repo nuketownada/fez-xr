@@ -174,6 +174,16 @@ def parse_answer(text):
     return text[:m.start()].strip(), changes + "\n" if changes else ""
 
 
+def reported_cost(usage):
+    """Dollars, if the service says (OpenRouter does), else None. With your own key at the provider (OpenRouter's BYOK),
+    OpenRouter charges nothing and says 0: the provider's own charge is then the upstream cost it also reports."""
+    cost = getattr(usage, "cost", None)
+    if getattr(usage, "is_byok", False):
+        details = getattr(usage, "cost_details", None) or {}
+        cost = details.get("upstream_inference_cost") if isinstance(details, dict) else getattr(details, "upstream_inference_cost", None)
+    return cost
+
+
 def ask_model(client, asked, options, tries, dropped):
     """One request to the model. A service that is busy (429), failing (5xx) or out of reach is asked again, up to `tries`
     more times, after the wait it asks for (else 1, 2, 4 ... seconds), unless the player has dropped the request meanwhile.
@@ -246,9 +256,9 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
         usage["cache_write"] += u.cache_creation_input_tokens or 0
         usage["cache_read"] += u.cache_read_input_tokens or 0
         usage["output"] += u.output_tokens
-        usage["cost"] += getattr(u, "cost", None) or 0.0
+        usage["cost"] += reported_cost(u) or 0.0
         calls.append({"provider": getattr(response, "provider", None), "input": u.input_tokens + (u.cache_read_input_tokens or 0),
-                      "cached": u.cache_read_input_tokens or 0, "cost": getattr(u, "cost", None), "seconds": seconds,
+                      "cached": u.cache_read_input_tokens or 0, "cost": reported_cost(u), "seconds": seconds,
                       "failed": failed})
         if response.stop_reason == "refusal":
             summary, changes, result = "(the model declined)", None, None
