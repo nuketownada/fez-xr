@@ -222,3 +222,15 @@ Josh's voice at the microphone. The raw microphone went straight to Whisper, wit
   about 3% up to 18 dB louder. At 24 dB rhythm broke (12.8%, 4 lines perfect) and drone still held (2.9%).
 - So echo cancelling is not needed at this level. It is one voice in one room, with no audience and no other players.
 - Those times are for many lines in one go, on a busy computer. Alone, on 8 threads, base.en takes 0.7 to 1.1 s a line.
+- **On Signi's card** (`#talk-cuda`, 14 Dec 2026, Ada): one 6.3 s line, said by espeak, not a person, through `whisper-cli` as the
+  helper starts it, with nothing else on the card. The middle of five runs, start to finish:
+
+  | | on the CPU, 8 threads | on CUDA (RTX 4000 Ada) |
+  |---|---|---|
+  | base.en | 1.47 s | 0.54 s |
+  | small.en | 3.77 s | 0.67 s |
+
+  Most of what CUDA leaves is starting up (0.17 s, 0.27 s), since the helper starts whisper-cli afresh for each request: the
+  hearing itself takes 0.06 s. So on the card small.en, the one that heard best above, is quicker than base.en on the CPU.
+  Both heard the same on either: base.en "the mace darker" and "a fall on the floor kick", small.en "the base darker" and
+  "a 4 on the floor kick". Not yet tried on a person's voice, nor in the headset.
