@@ -215,6 +215,21 @@ def ask_model(client, asked, options, tries, dropped):
         lost += time.monotonic() - sent
 
 
+def request_text(request, patch, chosen=0, pending="", history=""):
+    """What the model is told about one request: what happened before, the patch, the chosen block, any changes on show, and
+    what the player said (see write_changes for each). The one place it is worded: fez-distill's training examples use it
+    too, so that a model trained on them is asked exactly as the headset asks."""
+    context = ""
+    if history.strip():
+        context += ("What happened before, oldest first. The patch below already has every change they said yes to.\n"
+                    "<history>\n" + history.strip() + "\n</history>\n\n")
+    context += f"The patch:\n<patch>\n{patch.strip()}\n</patch>\n\nThe player has block {chosen} chosen.\n"
+    if pending:
+        context += ("\nYou have already offered these changes to it, and they are not in the patch yet:\n```\n" + pending.strip() + "\n```\n"
+                    "What the player says now is about those. Answer with all the changes to the patch above, these included as far as they still hold.\n")
+    return context + f"\nThe player said: \"{request}\""
+
+
 def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MODEL, retries=1, manual=None,
                   effort=DEFAULT_EFFORT, clean=lambda text: text, options=None, history="", dropped=lambda: False,
                   busy_tries=1):
@@ -224,25 +239,17 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
     given this request up: then the model is not asked (again). `clean` is done to the changes before FEZ tries them. `options` are more settings for the API's request, such as
     {"speed": "fast"} (None: DEFAULT_OPTIONS, if it is the default model). `busy_tries`: how many more times a service that is
     busy or failing is asked (ask_model); `retries` is about FEZ's complaints, not that.
-    Returns a dict: the summary and changes of the last attempt (changes None if there were none to be found in the answer, ""
+    Returns a dict: the last answer as written ("answer"), its summary and changes (changes None if there were none to be found in the answer, ""
     if it changes nothing), what FEZ made of them, how many attempts it took, the tokens used, and how long it took: without
     the waits for a busy service (each call says how many tries failed, and those waits are in "waited")."""
     manual = manual or manual_text(os.environ["FEZ_MANUAL"])
     if options is None:
         options = DEFAULT_OPTIONS if model == DEFAULT_MODEL else {}
-    context = ""
-    if history.strip():
-        context += ("What happened before, oldest first. The patch below already has every change they said yes to.\n"
-                    "<history>\n" + history.strip() + "\n</history>\n\n")
-    context += f"The patch:\n<patch>\n{patch.strip()}\n</patch>\n\nThe player has block {chosen} chosen.\n"
-    if pending:
-        context += ("\nYou have already offered these changes to it, and they are not in the patch yet:\n```\n" + pending.strip() + "\n```\n"
-                    "What the player says now is about those. Answer with all the changes to the patch above, these included as far as they still hold.\n")
-    messages = [{"role": "user", "content": context + f"\nThe player said: \"{request}\""}]
+    messages = [{"role": "user", "content": request_text(request, patch, chosen, pending, history)}]
     usage = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "cost": 0.0}   # cost: dollars, if the service says (OpenRouter does)
     began, waited = time.monotonic(), 0.0
     calls = []                            # each request to the model: who served it (OpenRouter says), its tokens, cost and time
-    summary, changes, result = "", None, None
+    summary, changes, result, answer = "", None, None, ""
     for attempt in range(1, retries + 2):
         if dropped():
             break
@@ -264,7 +271,8 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
         if response.stop_reason == "refusal":
             summary, changes, result = "(the model declined)", None, None
             break
-        summary, changes = parse_answer("".join(b.text for b in response.content if b.type == "text"))
+        answer = "".join(b.text for b in response.content if b.type == "text")
+        summary, changes = parse_answer(answer)
         if changes is None:
             result, complaint = None, "There was no fenced code block in your answer. Answer in the form asked for."
         else:
@@ -278,6 +286,7 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
         messages.append({"role": "assistant", "content": response.content})
         messages.append({"role": "user", "content": complaint + " None of the changes are in the patch. Answer again, with all of them."})
     return {"summary": summary, "changes": changes, "played": result, "attempts": attempt, "usage": usage, "calls": calls,
+            "answer": answer,             # the last answer as the model wrote it (its text, without any thinking)
             "seconds": time.monotonic() - began - waited, "waited": waited}
 
 
