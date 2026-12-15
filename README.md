@@ -80,6 +80,11 @@ computer (whisper.cpp); the words, the patch and FEZ's manual go to Anthropic's 
 profile from `ant auth login`. How well it works, and how that was tested, is in `blocks/README.md`. Without `#talk`, fez-xr
 opens no microphone and talks to nothing.
 
+whisper.cpp hears on the processor unless told otherwise. `#talk-cuda` hears on an NVIDIA card instead; it is compiled on
+the machine the first time, since nixpkgs' binary cache has no CUDA, and that takes a while. The `talk` package has the
+choice as an option, `whisperBackend`: `"cpu"` (the default), `"cuda"`, `"vulkan"` or `"rocm"`, for example
+`fez-xr.packages.x86_64-linux.talk.override { whisperBackend = "vulkan"; }` in a NixOS configuration.
+
 **The Lorenz attractor** floats to your upper left: FEZ's Lorenz device drawn in three dimensions, the last dozen
 metres of its orbit as a trail fading up to cyan, the present as a gold point. It shows the registers the matrix reads
 (LZX, LZY, LZZ, each one's range filling the cube; Lorenz's Z is up), turned so the two wings spread across your view.

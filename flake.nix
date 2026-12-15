@@ -2,7 +2,9 @@
   description = "FEZ in VR: the FEZ synth core with an OpenXR front end (SDL3 GPU + OpenXR)";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # The NixOS release Signi (the machine with the headset) runs, and flake.lock pins the same commit as Signi's system, so
+    # what Signi has already built (llama.cpp for CUDA, for one) is used as it is, not built again. Move both together.
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     # SDL's OpenXR support (SDL_openxr.h, SDL_CreateGPUXRSession ...) is on SDL's main branch and will ship in SDL 3.6. Until
     # then this pins one commit of main; move it on deliberately, since the XR API may still change before the release.
     sdl-src = {
@@ -108,8 +110,29 @@
         url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin";
         hash = "sha256-oDd5yG3zMjB19eeWyyzlAp8A7Ihp7uP9+4l6/jbG0AI=";
       };
-      helper = pkgs: pkgs.writeShellScriptBin "fez-xr-helper" ''
-        export PATH=${pkgs.lib.makeBinPath [ pkgs.whisper-cpp ]}:$PATH
+      # whisper.cpp built for one backend, the hardware it hears on: "cpu" (the default, and the only one in nixpkgs' binary
+      # cache), "cuda" (an NVIDIA card), "vulkan" (most other cards) or "rocm" (an AMD card). whisper-cli uses the card by itself
+      # when it was built for one. CUDA is not free software, so nixpkgs refuses it unless allowed: the CUDA build comes from a
+      # nixpkgs that allows it, for whisper.cpp alone, and is compiled on the machine (it takes a while the first time).
+      # cudaCapabilities: the cards it is compiled for, as nixpkgs' config.cudaCapabilities ("8.9" is an RTX 40x0 or RTX Ada);
+      # null compiles for every card nixpkgs knows, which takes much longer. whisper.cpp hears through llama.cpp's ggml, so a
+      # machine whose own configuration has the same nixpkgs, llama-cpp.override { cudaSupport = true; } and the same
+      # capabilities (Signi's) already has that llama.cpp built, and only whisper.cpp is compiled.
+      whisper = pkgs: backend: cudaCapabilities:
+        let
+          unfree = import nixpkgs {
+            inherit (pkgs) system;
+            config = { allowUnfree = true; } // pkgs.lib.optionalAttrs (cudaCapabilities != null) { inherit cudaCapabilities; };
+          };
+          builds = {
+            cpu = pkgs.whisper-cpp;
+            cuda = unfree.whisper-cpp.override { cudaSupport = true; };
+            vulkan = pkgs.whisper-cpp.override { vulkanSupport = true; };
+            rocm = pkgs.whisper-cpp.override { rocmSupport = true; };
+          };
+        in builds.${backend} or (throw "fez-xr: whisperBackend is \"${backend}\"; it must be one of ${toString (builtins.attrNames builds)}");
+      helper = pkgs: { whisperBackend ? "cpu", cudaCapabilities ? null }: pkgs.writeShellScriptBin "fez-xr-helper" ''
+        export PATH=${pkgs.lib.makeBinPath [ (whisper pkgs whisperBackend cudaCapabilities) ]}:$PATH
         export WHISPER_MODEL=${whisper-model pkgs} FEZ_MANUAL=${fez-src}/docs/manual.html FEZ_PLAY=${fez-play pkgs}/bin/fez-play
         exec ${python pkgs}/bin/python3 ${./blocks}/helper.py
       '';
@@ -127,15 +150,21 @@
       '';
 
       # `nix run .#talk`: the app, with the patch changed by voice. Arguments go to fez-xr: `nix run .#talk -- --mic Valve`.
-      talk = pkgs: pkgs.writeShellScriptBin "fez-xr-talk" ''
-        exec ${with-sky pkgs}/bin/fez-xr-with-sky --talk ${helper pkgs}/bin/fez-xr-helper "$@"
+      # `nix run .#talk-cuda` hears on Signi's card (an RTX 4000 Ada, CUDA capability 8.9). Elsewhere, choose with the package's
+      # options: `fez-xr.packages.x86_64-linux.talk.override { whisperBackend = "cuda"; cudaCapabilities = [ "8.6" ]; }`
+      # (see `whisper` above for the choices).
+      signi-cuda = { whisperBackend = "cuda"; cudaCapabilities = [ "8.9" ]; };
+      talk = pkgs: args: pkgs.writeShellScriptBin "fez-xr-talk" ''
+        exec ${with-sky pkgs}/bin/fez-xr-with-sky --talk ${helper pkgs args}/bin/fez-xr-helper "$@"
       '';
     in {
       packages = forAll (pkgs: {
         default = fez-xr pkgs;
         fez-xr = fez-xr pkgs;
         sim = sim pkgs;
-        helper = helper pkgs;
+        helper = pkgs.lib.makeOverridable (helper pkgs) { };   # .override { whisperBackend = "cuda"; }, as talk
+        talk = pkgs.lib.makeOverridable (talk pkgs) { };
+        talk-cuda = talk pkgs signi-cuda;
         sky = sky pkgs;
         sdl3xr = sdl3xr pkgs;
         fez = fez pkgs;
@@ -159,7 +188,8 @@
       apps = forAll (pkgs: {
         default = { type = "app"; program = "${with-sky pkgs}/bin/fez-xr-with-sky"; };
         sim = { type = "app"; program = "${sim pkgs}/bin/fez-xr-sim"; };
-        talk = { type = "app"; program = "${talk pkgs}/bin/fez-xr-talk"; };
+        talk = { type = "app"; program = "${talk pkgs { }}/bin/fez-xr-talk"; };
+        talk-cuda = { type = "app"; program = "${talk pkgs signi-cuda}/bin/fez-xr-talk"; };
         record = { type = "app"; program = "${record pkgs}/bin/fez-xr-record"; };
       });
 
