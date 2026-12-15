@@ -24,6 +24,8 @@ Pitches: 256 to a semitone, C4 is 15360 (so C3 is 12288). FEZ's colours are tune
 little off the equal-tempered semitone; checks round to the nearest semitone.
 """
 
+from patchwriter import PATCH_HEADER
+
 SEMITONE = 256
 C3, C4 = 12288, 15360
 SECONDS = 32              # how long each patch plays for its check
@@ -127,7 +129,7 @@ def patch_file(p):
     """A patch as FEZ saves one (patchfile.h), from: name, pulsers (the ones that are on, and their rates), regs, routes, ca,
     blocks. With nothing said, pulser 0 is on, twice a second, and runs block 0."""
     on = p.get("pulsers", {0: 120})
-    lines = ["FEZ PATCH 5", "name " + p.get("name", "Untitled"), "level 16384"]
+    lines = [PATCH_HEADER, "name " + p.get("name", "Untitled"), "level 16384"]
     lines += [f"pulser {i} on {int(i in on)} rate {on.get(i, 120)}" for i in range(4)]
     lines += [f"reg {name} {value}" for name, value in {"BP0": 1, **p.get("regs", {})}.items()]
     lines += [f"route {r}" for r in p.get("routes", [])] + [p.get("ca", "ca 30 10836 0 4"), "lz 8000 15291 4"]

@@ -34,7 +34,10 @@ import anthropic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECKER = os.environ.get("FEZ_PLAY") or os.path.join(HERE, "..", "build", "fez-play")
-BLANK = "FEZ PATCH 5\nname (blank)\nlevel 16384\n" + "".join(f"pulser {i} on 0 rate 120\n" for i in range(4))
+# The first line of a patch file: FEZ's PATCH_FILE_VERSION (patchfile.h), as fez-xr writes one. A file that says it is older
+# is read by older rules (in version 7 the scale numbers changed, and FEZ renumbers an old file's), so it must say this.
+PATCH_HEADER = "FEZ PATCH 7"
+BLANK = PATCH_HEADER + "\nname (blank)\nlevel 16384\n" + "".join(f"pulser {i} on 0 rate 120\n" for i in range(4))
 
 # Opus, thinking little, in its fast mode: the quickest of those tried, and the most often right (README.md has the scores and
 # what each costs; Josh, 7 Dec 2026).

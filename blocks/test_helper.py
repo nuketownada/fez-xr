@@ -32,7 +32,7 @@ class Model:
         return Obj(stop_reason="end_turn", usage=usage, content=[Obj(type="text", text=self.answers.pop(0))])
 
 
-PATCH = "FEZ PATCH 5\npulser 0 on 1 rate 120\nreg BP3 1\nreg BP5 1\nblock 3\n> C4 PITCH !\n> 1 GATE !\nblock 5\n> S0 @ 1 + 16 MOD S0 !\n"
+PATCH = helper.patchwriter.PATCH_HEADER + "\npulser 0 on 1 rate 120\nreg BP3 1\nreg BP5 1\nblock 3\n> C4 PITCH !\n> 1 GATE !\nblock 5\n> S0 @ 1 + 16 MOD S0 !\n"
 
 
 def messages(words, model, pending="", history=""):
