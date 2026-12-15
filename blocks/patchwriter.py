@@ -194,7 +194,7 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
         context += ("\nYou have already offered these changes to it, and they are not in the patch yet:\n```\n" + pending.strip() + "\n```\n"
                     "What the player says now is about those. Answer with all the changes to the patch above, these included as far as they still hold.\n")
     messages = [{"role": "user", "content": context + f"\nThe player said: \"{request}\""}]
-    usage = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0}
+    usage = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "cost": 0.0}   # cost: dollars, if the service says (OpenRouter does)
     began = time.monotonic()
     summary, changes, result = "", None, None
     for attempt in range(1, retries + 2):
@@ -213,6 +213,7 @@ def write_changes(client, request, patch, chosen=0, pending="", model=DEFAULT_MO
         usage["cache_write"] += u.cache_creation_input_tokens or 0
         usage["cache_read"] += u.cache_read_input_tokens or 0
         usage["output"] += u.output_tokens
+        usage["cost"] += getattr(u, "cost", None) or 0.0
         if response.stop_reason == "refusal":
             summary, changes, result = "(the model declined)", None, None
             break

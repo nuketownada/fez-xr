@@ -61,6 +61,9 @@ def model_settings(text, effort):
 
 
 def cost(settings, u):
+    """Dollars: what the service said it cost (OpenRouter reports it), or else worked out from the tokens at the prices above."""
+    if u.get("cost"):
+        return u["cost"]
     if settings["model"] not in PRICES:
         return 0.0
     i, o, cached = PRICES[settings["model"]]
