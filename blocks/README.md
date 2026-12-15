@@ -138,6 +138,8 @@ reports are `results/2026-12-14-NNNN.md`, named below by their last part.
 | Qwen3.5-4B, no thinking (`-2050`) | 5 | 0 | 22 | 1.8 s | 333 s | |
 | Qwen3.5-4B, thinking, stopped after 6 (`-2116`) | 2 | 1 | 3 | | | |
 | Gemma 4 12B, thinking, stopped after 17 (`-gemma`) | 7 | 2 | 8 | 240 s | | |
+| **Without the manual** (`eval.py --no-manual`, as a fine-tuned model is asked), on Signi | | | | | | |
+| Qwen3.6-35B-A3B, no thinking, untrained (15 Dec 2026, `2026-12-15-0320.md`) | 3 | 2 | 22 | 5.7 s | 59.8 s | |
 
 **Teachers.** Kimi K3 comes closest to Opus, and how hard it thinks matters more than who serves it. Through OpenRouter its
 effort can be asked two ways, which it takes very differently: the API's `output_config` effort (`kimi-k3:high`) or
@@ -179,6 +181,10 @@ wrong. Their mistakes too are about FEZ, not music: a register added to on every
 labels, a word left short of a number. The server for the 35B: `-ngl 99 --n-cpu-moe 26 -fa on --jinja -c 65536 -np 1
 --cache-type-k q8_0 --cache-type-v q8_0 -b 2048 -ub 2048 --no-mmproj --load-mode none --no-reasoning-preserve`; for the 9B the
 same without `--n-cpu-moe`, `-b`, `-ub` and `--load-mode`.
+
+**The "before" for fine-tuning.** Asked without the manual, as a model fine-tuned on FEZ will be (fez-distill), the
+untrained Qwen3.6-35B-A3B got 5 of 27: it invents words FEZ does not have (IF, RAND, ADD, PULSE), writes patch lines in forms
+FEZ does not read, and routes from things that are not sources. What a fine-tuned one scores the same way is the measure.
 
 **Scored by the wrong FEZ at first.** build/fez-play was not rebuilt when FEZ became 0.10.2 (the Makefile now rebuilds it), so
 the first local runs were scored by 0.8.0. The Qwen3.6 reports were scored again (`eval.py --rescore`, noted at the top of
