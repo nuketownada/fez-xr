@@ -121,6 +121,7 @@ reports are `results/2026-12-14-NNNN.md`, named below by their last part.
 | **Through OpenRouter, 3 trials each (81)** | | | | | | |
 | Kimi K3, high effort, Moonshot AI only (`-2123`) | 79 | 0 | 2 | 8.5 s | 30.0 s | $1.82 |
 | Kimi K3.1 Pro, high effort, BaseTen's fp8 only (`-2322`) | 78 | 0 | 3 | 5.5 s | 23.5 s | $1.54 |
+| Kimi K3.1 Pro, low effort, BaseTen's fp8 only (`-2338`) | 77 | 0 | 4 | 3.4 s | 12.0 s | $1.23 |
 | Kimi K3, OpenRouter's own reasoning at high, Moonshot AI only (`-2217`, 80: the 81st crashed a check) | 76 | 1 | 3 | 15.8 s | 120 s | about $3 |
 | Kimi K3, low effort, Moonshot AI only (`-2204`) | 74 | 1 | 6 | 6.0 s | 19.5 s | $1.51 |
 | Kimi K3, low effort, any provider (`-1901`, `-1908`) | 72 | 3 | 6 | 2.3 s | 6.1 s | $1.28 |
@@ -149,7 +150,8 @@ slower than the 4-bit ones at the same effort (6.0 s against 2.3 s). Kimi K3.1 P
 (BaseTen serves it about ten times quicker to the first token than Moonshot's own 4-bit one, at the same price), was as good
 within a case (kick wrong twice, the pitch rising for the envelope's sign; arpeggio once, close), quicker, and a third
 cheaper per answer: $2, $0.20 and $10 a million against K3's $3, $0.30 and $15, though it writes more (about 750 tokens an
-answer to K3's 515). Most of the open models' mistakes are code that FEZ takes and that does the
+answer to K3's 515). Unlike K3 it hardly needs the effort: at low it was 77 of 81 (K3: 75), at high 78 (K3: 79), so at low
+it is the quickest and cheapest of the good ones, about 1.5 cents an answer (one miss more: own-notes, with F sharp for G). Most of the open models' mistakes are code that FEZ takes and that does the
 wrong thing (a climb starting a semitone high, a kick whose pitch rises because the envelope's route is turned the wrong way,
 notes past the range asked for), which fez-play cannot catch: a dataset made from Kimi's answers would carry about one in
 twenty such, unless each request is answered twice and kept only when both agree, or the teacher checks what FEZ played. All
