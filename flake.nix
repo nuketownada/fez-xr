@@ -106,12 +106,20 @@
         installPhase = "install -Dm755 build/fez-play $out/bin/fez-play";
       };
       python = pkgs: pkgs.python3.withPackages (ps: [ ps.anthropic ]);
-      whisper-model = pkgs: pkgs.fetchurl {
-        url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin";
-        hash = "sha256-oDd5yG3zMjB19eeWyyzlAp8A7Ihp7uP9+4l6/jbG0AI=";
-      };
+      # Whisper's model, the package option whisperModel: "base.en" (the default: 148 MB, quick enough on the processor) or
+      # "small.en" (488 MB: it heard best of the three in blocks/README.md, but wants a graphics card to be quick).
+      whisper-model = pkgs: name:
+        let
+          hashes = {
+            "base.en" = "sha256-oDd5yG3zMjB19eeWyyzlAp8A7Ihp7uP9+4l6/jbG0AI=";
+            "small.en" = "sha256-xhONbVjsyDIgl+D5h8MvG+i7ChhTKj+I9zTRu/nEHl0=";
+          };
+        in pkgs.fetchurl {
+          url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${name}.bin";
+          hash = hashes.${name} or (throw "fez-xr: whisperModel is \"${name}\"; it must be one of ${toString (builtins.attrNames hashes)}");
+        };
       # whisper.cpp built for one backend, the hardware it hears on: "cpu" (the default, and the only one in nixpkgs' binary
-      # cache), "cuda" (an NVIDIA card), "vulkan" (most other cards) or "rocm" (an AMD card). whisper-cli uses the card by itself
+      # cache), "cuda" (an NVIDIA card), "vulkan" (most other cards) or "rocm" (an AMD card). whisper.cpp uses the card by itself
       # when it was built for one. CUDA is not free software, so nixpkgs refuses it unless allowed: the CUDA build comes from a
       # nixpkgs that allows it, for whisper.cpp alone, and is compiled on the machine (it takes a while the first time).
       # cudaCapabilities: the cards it is compiled for, as nixpkgs' config.cudaCapabilities ("8.9" is an RTX 40x0 or RTX Ada);
@@ -131,9 +139,10 @@
             rocm = pkgs.whisper-cpp.override { rocmSupport = true; };
           };
         in builds.${backend} or (throw "fez-xr: whisperBackend is \"${backend}\"; it must be one of ${toString (builtins.attrNames builds)}");
-      helper = pkgs: { whisperBackend ? "cpu", cudaCapabilities ? null }: pkgs.writeShellScriptBin "fez-xr-helper" ''
+      # The helper starts whisper-server from this whisper.cpp, and keeps it running while it runs (blocks/helper.py).
+      helper = pkgs: { whisperBackend ? "cpu", cudaCapabilities ? null, whisperModel ? "base.en" }: pkgs.writeShellScriptBin "fez-xr-helper" ''
         export PATH=${pkgs.lib.makeBinPath [ (whisper pkgs whisperBackend cudaCapabilities) ]}:$PATH
-        export WHISPER_MODEL=${whisper-model pkgs} FEZ_MANUAL=${fez-src}/docs/manual.html FEZ_PLAY=${fez-play pkgs}/bin/fez-play
+        export WHISPER_MODEL=${whisper-model pkgs whisperModel} FEZ_MANUAL=${fez-src}/docs/manual.html FEZ_PLAY=${fez-play pkgs}/bin/fez-play
         exec ${python pkgs}/bin/python3 ${./blocks}/helper.py
       '';
       # The sky `nix run` puts round the room: Rogland Clear Night, from Poly Haven (polyhaven.com, CC0), turned so that the Milky Way's
@@ -151,8 +160,8 @@
 
       # `nix run .#talk`: the app, with the patch changed by voice. Arguments go to fez-xr: `nix run .#talk -- --mic Valve`.
       # `nix run .#talk-cuda` hears on Signi's card (an RTX 4000 Ada, CUDA capability 8.9). Elsewhere, choose with the package's
-      # options: `fez-xr.packages.x86_64-linux.talk.override { whisperBackend = "cuda"; cudaCapabilities = [ "8.6" ]; }`
-      # (see `whisper` above for the choices).
+      # options: `fez-xr.packages.x86_64-linux.talk.override { whisperBackend = "cuda"; cudaCapabilities = [ "8.6" ]; }`,
+      # and whisperModel = "small.en" for the model that hears best (see `whisper` and `whisper-model` above for the choices).
       signi-cuda = { whisperBackend = "cuda"; cudaCapabilities = [ "8.9" ]; };
       talk = pkgs: args: pkgs.writeShellScriptBin "fez-xr-talk" ''
         exec ${with-sky pkgs}/bin/fez-xr-with-sky --talk ${helper pkgs args}/bin/fez-xr-helper "$@"

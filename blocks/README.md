@@ -222,15 +222,17 @@ Josh's voice at the microphone. The raw microphone went straight to Whisper, wit
   about 3% up to 18 dB louder. At 24 dB rhythm broke (12.8%, 4 lines perfect) and drone still held (2.9%).
 - So echo cancelling is not needed at this level. It is one voice in one room, with no audience and no other players.
 - Those times are for many lines in one go, on a busy computer. Alone, on 8 threads, base.en takes 0.7 to 1.1 s a line.
-- **On Signi's card** (`#talk-cuda`, 14 Dec 2026, Ada): one 6.3 s line, said by espeak, not a person, through `whisper-cli` as the
-  helper starts it, with nothing else on the card. The middle of five runs, start to finish:
+- **On Signi's card** (`#talk-cuda`, 14 Dec 2026, Ada): one 6.3 s line, said by espeak, not a person, with nothing else on
+  the card. The middle of five runs, start to finish, first starting `whisper-cli` for each line as the helper used to,
+  then sending it to `whisper-server`, which has the model loaded already, as the helper does now:
 
-  | | on the CPU, 8 threads | on CUDA (RTX 4000 Ada) |
-  |---|---|---|
-  | base.en | 1.47 s | 0.54 s |
-  | small.en | 3.77 s | 0.67 s |
+  | | whisper-cli, CPU (8 threads) | whisper-cli, CUDA | whisper-server, CPU | whisper-server, CUDA |
+  |---|---|---|---|---|
+  | base.en | 1.47 s | 0.54 s | 1.13 s | 0.05 s |
+  | small.en | 3.77 s | 0.67 s | 3.60 s | 0.08 s |
 
-  Most of what CUDA leaves is starting up (0.17 s, 0.27 s), since the helper starts whisper-cli afresh for each request: the
-  hearing itself takes 0.06 s. So on the card small.en, the one that heard best above, is quicker than base.en on the CPU.
-  Both heard the same on either: base.en "the mace darker" and "a fall on the floor kick", small.en "the base darker" and
-  "a 4 on the floor kick". Not yet tried on a person's voice, nor in the headset.
+  Nearly all of whisper-cli's time on the card was starting: a new process, CUDA, the model sent to the card. The server
+  does that once, in 0.3 to 0.4 s as the helper starts, and keeps the model in the card's memory while it runs. So on the
+  card even small.en, the one that heard best above, hears a line in under a tenth of a second. Both heard the same either
+  way: base.en "the mace darker" and "a fall on the floor kick", small.en "the base darker" and "a 4 on the floor kick".
+  Not yet tried on a person's voice, nor in the headset.

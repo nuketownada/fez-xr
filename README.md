@@ -83,7 +83,9 @@ opens no microphone and talks to nothing.
 whisper.cpp hears on the processor unless told otherwise. `#talk-cuda` hears on an NVIDIA card instead; it is compiled on
 the machine the first time, since nixpkgs' binary cache has no CUDA, and that takes a while. The `talk` package has the
 choice as an option, `whisperBackend`: `"cpu"` (the default), `"cuda"`, `"vulkan"` or `"rocm"`, for example
-`fez-xr.packages.x86_64-linux.talk.override { whisperBackend = "vulkan"; }` in a NixOS configuration.
+`fez-xr.packages.x86_64-linux.talk.override { whisperBackend = "vulkan"; }` in a NixOS configuration. Another option,
+`whisperModel`, is Whisper's model: `"base.en"` (the default) or `"small.en"`, which hears better and on a graphics card is
+nearly as quick. Whisper runs as a server for as long as `#talk` does, on this computer only, so the model is loaded once.
 
 **The Lorenz attractor** floats to your upper left: FEZ's Lorenz device drawn in three dimensions, the last dozen
 metres of its orbit as a trail fading up to cyan, the present as a gold point. It shows the registers the matrix reads

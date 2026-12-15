@@ -9,6 +9,8 @@ from types import SimpleNamespace as Obj
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helper  # noqa: E402
 
+HEAR = helper.hear                              # the real one: messages() below puts a pretend one in its place
+
 fails = 0
 
 
@@ -122,6 +124,64 @@ check(messages("an octave lower", Busy(GOOD))[-1][0] == "changes", "the fast mod
 
 check(messages("...", Model())[-1][0] == "error", "no words: an error, and the model is not asked")
 check(messages("x", Model())[-1][0] == "error", "anything that breaks: an error, so nobody waits for ever")
+
+# whisper-server, pretend: a small web server that checks the sound is a WAV file in the form whisper.cpp takes (16 kHz,
+# one channel, 16 bit), and answers with words as the real one does, between the markers it writes for silence.
+PRETEND_SERVER = """#!%s
+import io, sys, wave
+from http.server import BaseHTTPRequestHandler, HTTPServer
+args = sys.argv[1:]
+if "-m" not in args: sys.exit("no model given")
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def reply(self, text):
+        self.send_response(200); self.end_headers(); self.wfile.write(text.encode())
+    def do_GET(self): self.reply("whisper")
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        with wave.open(io.BytesIO(body[body.index(b"RIFF"):])) as w:
+            form = (w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes())
+        self.reply("[BLANK_AUDIO] make it darker %%d %%d %%d %%d\\n" %% form if self.path == "/inference" else "?")
+HTTPServer(("127.0.0.1", int(args[args.index("--port") + 1])), Handler).serve_forever()
+""" % sys.executable
+
+with helper.tempfile.TemporaryDirectory() as tmp:
+    server, broken = os.path.join(tmp, "whisper-server"), os.path.join(tmp, "broken")
+    with open(server, "w") as f:
+        f.write(PRETEND_SERVER)
+    with open(broken, "w") as f:
+        f.write(f"#!{sys.executable}\nimport sys\nsys.exit('cannot load the model')\n")
+    os.chmod(server, 0o755)
+    os.chmod(broken, 0o755)
+    helper.start_whisper(server, model="pretend.bin")
+    check(HEAR(bytes(32000)) == "make it darker 16000 1 2 16000", "the sound goes to the server as a WAV file, and the words come back")
+    process = helper.WHISPER["process"]
+    helper.stop_whisper()
+    check(process.poll() is not None and not helper.WHISPER, "stop_whisper stops it")
+    try:
+        helper.start_whisper(broken, model="pretend.bin")
+        check(False, "a server that does not start: an error")
+    except RuntimeError as e:
+        check("cannot load the model" in str(e), "a server that does not start: its own words say why")
+    # fez-xr ends the helper with SIGKILL: the server must not outlive it
+    child = helper.subprocess.run([sys.executable, "-c", f"""
+import os, sys, signal
+sys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r})
+import helper
+helper.start_whisper({server!r}, model="pretend.bin")
+print(helper.WHISPER["process"].pid, flush=True)
+os.kill(os.getpid(), signal.SIGKILL)
+"""], capture_output=True, text=True)
+    pid = int(child.stdout.split()[0])
+    for _ in range(100):                                         # (Linux stops it at once; give it a second at most)
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        helper.time.sleep(0.01)
+    else:
+        os.kill(pid, 9)
+        check(False, "a helper killed outright takes its whisper-server with it")
 
 print(f"{fails} helper test(s) failed" if fails else "helper tests ok")
 sys.exit(1 if fails else 0)
